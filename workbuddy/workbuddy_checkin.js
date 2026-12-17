@@ -30,13 +30,6 @@ function getHeader(h, name) {
   return k ? h[k] : "";
 }
 
-function stableCred(d) {
-  if (d.authorization) return "B:" + d.authorization.replace(/^Bearer\s+/i, "").trim();
-  // 只取 token/session/ticket 相关的 cookie，忽略统计类 cookie（它们每次请求都在变）
-  const parts = String(d.cookie || "").split(/;\s*/).filter((kv) => /^[^=]*(token|session|ticket)[^=]*=/i.test(kv)).sort();
-  return "C:" + parts.join("; ");
-}
-
 function capture() {
   const h = $request.headers || {};
   const auth = getHeader(h, "Authorization");
@@ -55,16 +48,9 @@ function capture() {
     };
     let old = null;
     try { old = JSON.parse($persistentStore.read(KEY) || "null"); } catch (_) {}
-    // 已有 Bearer 且新请求只带 Cookie：不降级，跳过
-    if (old && old.authorization && !data.authorization && Date.now() - (old.savedAt || 0) < 7 * 864e5) return $done({});
-    // 凭证没变：什么都不做
-    if (old && stableCred(old) === stableCred(data)) return $done({});
-    data.notifiedAt = old ? old.notifiedAt || 0 : 0;
-    // 首次保存提醒一次；之后令牌自动续期只静默保存，最多每 12 小时提醒一次
-    if (!old || Date.now() - data.notifiedAt > 12 * 3600e3) {
-      data.notifiedAt = Date.now();
-      notify(old ? "🔄 Token 已续期" : "✅ Token 已保存", data.uid ? `UID ${data.uid}` : "已保存登录态");
-    }
+    // 已有可用 Token 就不动；只有首次或签到时发现过期（expired 标记）才重新保存
+    if (old && !old.expired) return $done({});
+    notify(old ? "🔄 Token 已重新抓取" : "✅ Token 已保存", data.uid ? `UID ${data.uid}` : "已保存登录态");
     $persistentStore.write(JSON.stringify(data), KEY);
   }
   $done({});
@@ -86,7 +72,11 @@ function post(path, auth) {
     $httpClient.post({ url: base + path, headers, body: "{}", timeout: 15 }, (err, resp, body) => {
       if (err) return reject(new Error("网络错误：" + err));
       if (resp.status === 404 && path.startsWith("/v2/")) return post(path.slice(3), auth).then(resolve, reject);
-      if (resp.status === 401 || resp.status === 403) return reject(new Error("登录已失效，请打开 WorkBuddy 重新抓取 Token"));
+      if (resp.status === 401 || resp.status === 403) {
+        auth.expired = true;
+        $persistentStore.write(JSON.stringify(auth), KEY); // 标记过期，下次打开 WorkBuddy 时自动重新抓取
+        return reject(new Error("Token 已过期，请开着 MITM 打开一次 WorkBuddy 重新抓取"));
+      }
       let json;
       try { json = JSON.parse(body); } catch (_) { return reject(new Error("返回无法解析：HTTP " + resp.status)); }
       if (json.code !== 0) return reject(new Error(json.msg || "接口返回 code " + json.code));
