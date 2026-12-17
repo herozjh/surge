@@ -30,6 +30,13 @@ function getHeader(h, name) {
   return k ? h[k] : "";
 }
 
+function stableCred(d) {
+  if (d.authorization) return "B:" + d.authorization.replace(/^Bearer\s+/i, "").trim();
+  // 只取 token/session/ticket 相关的 cookie，忽略统计类 cookie（它们每次请求都在变）
+  const parts = String(d.cookie || "").split(/;\s*/).filter((kv) => /^[^=]*(token|session|ticket)[^=]*=/i.test(kv)).sort();
+  return "C:" + parts.join("; ");
+}
+
 function capture() {
   const h = $request.headers || {};
   const auth = getHeader(h, "Authorization");
@@ -46,11 +53,19 @@ function capture() {
       ua: getHeader(h, "User-Agent"),
       savedAt: Date.now(),
     };
-    const old = $persistentStore.read(KEY);
-    let changed = true;
-    try { const o = JSON.parse(old); changed = !old || (o.authorization || o.cookie) !== (data.authorization || data.cookie); } catch (_) {}
+    let old = null;
+    try { old = JSON.parse($persistentStore.read(KEY) || "null"); } catch (_) {}
+    // 已有 Bearer 且新请求只带 Cookie：不降级，跳过
+    if (old && old.authorization && !data.authorization && Date.now() - (old.savedAt || 0) < 7 * 864e5) return $done({});
+    // 凭证没变：什么都不做
+    if (old && stableCred(old) === stableCred(data)) return $done({});
+    data.notifiedAt = old ? old.notifiedAt || 0 : 0;
+    // 首次保存提醒一次；之后令牌自动续期只静默保存，最多每 12 小时提醒一次
+    if (!old || Date.now() - data.notifiedAt > 12 * 3600e3) {
+      data.notifiedAt = Date.now();
+      notify(old ? "🔄 Token 已续期" : "✅ Token 已保存", data.uid ? `UID ${data.uid}` : "已保存登录态");
+    }
     $persistentStore.write(JSON.stringify(data), KEY);
-    if (changed) notify("✅ Token 已更新", data.uid ? `UID ${data.uid}` : "已保存登录态");
   }
   $done({});
 }
