@@ -1,0 +1,12 @@
+#!name=WorkBuddy 每日签到
+#!desc=抓取 WorkBuddy 登录态，每天在随机时间自动签到领积分（国内版）
+#!category=签到
+#!arguments=start:8,end:22
+#!arguments-desc=start: 随机签到最早几点（默认 8）\nend: 最晚几点（默认 22）
+
+[Script]
+WorkBuddy Token = type=http-request,pattern=^https:\/\/(copilot\.tencent\.com|www\.workbuddy\.cn)\/,requires-body=0,max-size=0,script-path=https://raw.githubusercontent.com/herozjh/surge/main/workbuddy/workbuddy_checkin.js,script-update-interval=86400
+WorkBuddy 签到 = type=cron,cronexp="*/30 * * * *",wake-system=1,timeout=30,script-path=https://raw.githubusercontent.com/herozjh/surge/main/workbuddy/workbuddy_checkin.js,argument=start={{{start}}}&end={{{end}}}
+
+[MITM]
+hostname = %APPEND% copilot.tencent.com, www.workbuddy.cn
