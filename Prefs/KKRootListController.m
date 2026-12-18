@@ -51,6 +51,18 @@ static UIImage *KKBigIcon(NSString *sym, UIColor *c1, UIColor *c2, CGFloat s) {
 
 #pragma mark - 读写
 
+// 设置写进 cfprefsd 后，同时把完整设置镜像到 jbroot 文件：沙盒 App 读不到 cfprefsd，只能读这个文件
+static NSDictionary *KKAllStored(void);
+static void KKCommit(void) {
+    CFPreferencesAppSynchronize(KKDOMAIN);
+    NSDictionary *d = KKAllStored();
+    NSString *path = jbroot(KKMIRROR);
+    [[NSFileManager defaultManager] createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0777} error:nil];
+    [d ?: @{} writeToFile:path atomically:YES];
+    [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0644} ofItemAtPath:path error:nil];
+    notify_post(KKNOTIFY);
+}
+
 static id KKGet(NSString *k) {
     CFPreferencesAppSynchronize(KKDOMAIN);
     id v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)k, KKDOMAIN));
@@ -58,8 +70,7 @@ static id KKGet(NSString *k) {
 }
 static void KKSet(NSString *k, id v) {
     CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)v, KKDOMAIN);
-    CFPreferencesAppSynchronize(KKDOMAIN);
-    notify_post(KKNOTIFY);
+    KKCommit();
 }
 static NSDictionary *KKAllStored(void) {
     CFPreferencesAppSynchronize(KKDOMAIN);
@@ -372,6 +383,7 @@ static NSString *KKSwipeSummary(NSDictionary *m) {
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    static dispatch_once_t once; dispatch_once(&once, ^{ KKCommit(); });   // 打开设置时补一次镜像，旧版本存的设置也同步到 App
     self.title = [self meta][@"title"] ?: @"KeyKit";
     [self table].tintColor = KKAccent;
     [self rebuildHeader];
@@ -641,8 +653,7 @@ static NSString *KKSwipeSummary(NSDictionary *m) {
     [self autoBackup];
     int n = 0;
     for (NSString *k in prefs) if (KKKeyMatches(k, [self backupPrefixes])) { CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)prefs[k], KKDOMAIN); n++; }
-    CFPreferencesAppSynchronize(KKDOMAIN);
-    notify_post(KKNOTIFY);
+    KKCommit();
     [self reloadSpecifiers];
     [self rebuildHeader];
     [self alert:@"已导入" msg:[NSString stringWithFormat:@"导入了 %d 项设置，原配置已自动备份。", n]];
@@ -653,8 +664,7 @@ static NSString *KKSwipeSummary(NSDictionary *m) {
     [a addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
         [self autoBackup];
         for (NSString *k in KKAllStored()) if (KKKeyMatches(k, [self backupPrefixes])) CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, KKDOMAIN);
-        CFPreferencesAppSynchronize(KKDOMAIN);
-        notify_post(KKNOTIFY);
+        KKCommit();
         [self reloadSpecifiers];
         [self rebuildHeader];
     }]];

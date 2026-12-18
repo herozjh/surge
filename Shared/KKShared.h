@@ -5,6 +5,7 @@
 #define KKDOMAIN_NS @"com.hark.keykit"
 #define KKDOMAIN CFSTR("com.hark.keykit")
 #define KKNOTIFY "com.hark.keykit/prefs"
+#define KKMIRROR @"/Library/KeyKit/prefs.plist"   // jbroot 下的镜像，沙盒 App 读它
 
 // @[id, 标题, SF Symbol]
 static inline NSArray<NSArray<NSString *> *> *KKAllActions(void) {

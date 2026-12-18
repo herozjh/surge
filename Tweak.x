@@ -95,10 +95,13 @@
 
 static NSDictionary *gPrefs;
 static BOOL gSB;
+static BOOL gUnsandboxed;   // SpringBoard、设置：能直接读 cfprefsd
+static BOOL gPrefsFileOK;
+static NSTimeInterval gPrefsMTime;
 static BOOL gToolbarHidden;   // 用户临时隐藏工具栏
 static int gDbgAcc, gDbgTouch, gDbgDock, gDbgStar;   // 调试计数
 
-static NSString *KKPrefsFile(void) { return jbroot(@"/Library/KeyKit/prefs.plist"); }
+static NSString *KKPrefsFile(void) { return jbroot(KKMIRROR); }
 
 static NSDictionary *KKReadCFPrefs(void) {
     CFPreferencesAppSynchronize(KKDOMAIN);
@@ -112,14 +115,17 @@ static NSDictionary *KKReadCFPrefs(void) {
 static NSString *gLookSig = @"";   // 外观设置指纹，用于让键盘缓存失效
 static void KKLoadPrefs(void) {
     NSDictionary *d = nil;
-    if (gSB) {
+    if (gUnsandboxed) {
+        // SpringBoard / 设置 直接读 cfprefsd；SpringBoard 顺手补一份镜像（设置页本身也会写）
         d = KKReadCFPrefs();
-        // SpringBoard 把设置镜像成文件，沙盒里的 App 读这个文件
-        if (d.count) [d writeToFile:KKPrefsFile() atomically:YES];
+        if (gSB && d.count) [d writeToFile:KKPrefsFile() atomically:YES];
     } else {
         d = [NSDictionary dictionaryWithContentsOfFile:KKPrefsFile()];
+        gPrefsFileOK = d != nil;
         if (!d.count) d = KKReadCFPrefs();
     }
+    NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:KKPrefsFile() error:nil];
+    gPrefsMTime = [attr.fileModificationDate timeIntervalSince1970];
     NSMutableDictionary *m = [KKDefaults() mutableCopy];
     [m addEntriesFromDictionary:d ?: @{}];
     gPrefs = m;
@@ -1445,16 +1451,27 @@ static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, co
     });
 }
 
+// App 在后台时可能错过通知：回前台、弹键盘时看镜像文件有没有更新
+static void KKReloadIfStale(void) {
+    if (gUnsandboxed) return;
+    NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:KKPrefsFile() error:nil];
+    NSTimeInterval t = [attr.fileModificationDate timeIntervalSince1970];
+    if (t > 0 && t != gPrefsMTime) KKPrefsChanged(NULL, NULL, NULL, NULL, NULL);
+}
+
 %ctor {
     @autoreleasepool {
         NSString *bid = NSBundle.mainBundle.bundleIdentifier ?: @"";
         gSB = [bid isEqualToString:@"com.apple.springboard"];
+        gUnsandboxed = gSB || [bid isEqualToString:@"com.apple.Preferences"];
         KKLoadPrefs();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, KKPrefsChanged, CFSTR(KKNOTIFY), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
         %init(App);
         %init(Swipe);
         %init(Dock);
         %init(Look);
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
         }];
@@ -1468,8 +1485,8 @@ static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, co
             if (!KKB(@"Debug")) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *fr = NSStringFromClass([KKFirstResponder() class]) ?: @"无";
-                KKToast([NSString stringWithFormat:@"KeyKit 已加载 %@\n总开关%@ 输入框:%@ 栏:%d 键盘:%d%@ Dock:%d%@",
-                    bid, KKOn() ? @"开" : @"关", fr, gDbgAcc, gDbgStar, %c(UIKeyboardLayoutStar) ? @"" : @"(无类)", gDbgDock, %c(UIKeyboardDockView) ? @"" : @"(无类)"]);
+                KKToast([NSString stringWithFormat:@"KeyKit 已加载 %@ 设置:%@\n总开关%@ 输入框:%@ 栏:%d 键盘:%d%@ Dock:%d%@",
+                    bid, gUnsandboxed ? @"直读" : (gPrefsFileOK ? [NSString stringWithFormat:@"镜像%lu项", (unsigned long)gPrefs.count] : @"镜像读不到"), KKOn() ? @"开" : @"关", fr, gDbgAcc, gDbgStar, %c(UIKeyboardLayoutStar) ? @"" : @"(无类)", gDbgDock, %c(UIKeyboardDockView) ? @"" : @"(无类)"]);
             });
         }];
     }
