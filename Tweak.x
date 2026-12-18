@@ -739,53 +739,86 @@ static void KKPresentMenu(void) {
     mv.items = items;
     mv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     BOOL glass = KKB(@"GlassMenu");
-    NSInteger cols = 4;
-    CGFloat W = MIN(w.bounds.size.width - 24, 420), cellH = 62;
-    NSInteger rows = (items.count + cols - 1) / cols;
-    CGFloat H = rows * cellH + 16;
-    CGFloat kbTop = CGRectIsEmpty(gKBFrame) ? w.bounds.size.height * 0.55 : [w convertRect:gKBFrame fromWindow:nil].origin.y;
-    CGFloat maxH = kbTop - w.safeAreaInsets.top - 20;
-    if (H > maxH) H = MAX(cellH + 16, maxH);
-    UIView *panel;
-    UIView *content;
-    if (glass) {
-        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
-        panel = ev; content = ev.contentView;
-    } else {
-        panel = [UIView new]; panel.backgroundColor = UIColor.secondarySystemBackgroundColor; content = panel;
+    BOOL dark = w.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+
+    // 横向胶囊：文字 + 细竖线分隔，放不下就横向滑动
+    CGFloat H = 50, padX = 22, sepH = 22;
+    UIFont *font = [UIFont systemFontOfSize:17 weight:UIFontWeightRegular];
+    UIColor *textC = UIColor.labelColor;
+    UIColor *sepC = dark ? [UIColor colorWithWhite:1 alpha:0.16] : [UIColor colorWithWhite:0 alpha:0.12];
+    NSMutableArray *widths = [NSMutableArray array];
+    CGFloat total = 0;
+    for (NSString *aid in items) {
+        CGFloat tw = ceil([KKActionMap()[aid][1] sizeWithAttributes:@{NSFontAttributeName: font}].width) + padX * 2;
+        [widths addObject:@(tw)]; total += tw;
     }
-    panel.frame = CGRectMake((w.bounds.size.width - W) / 2, kbTop - H - 10, W, H);
-    panel.layer.cornerRadius = 20;
+    CGFloat maxW = w.bounds.size.width - 24;
+    CGFloat W = MIN(total, maxW);
+    CGFloat kbTop = CGRectIsEmpty(gKBFrame) ? w.bounds.size.height * 0.55 : [w convertRect:gKBFrame fromWindow:nil].origin.y;
+    CGRect fr = CGRectMake(round((w.bounds.size.width - W) / 2), kbTop - H - 64, W, H);
+    if (fr.origin.y < w.safeAreaInsets.top + 8) fr.origin.y = w.safeAreaInsets.top + 8;
+
+    UIView *shadow = [[UIView alloc] initWithFrame:fr];
+    shadow.userInteractionEnabled = NO;
+    shadow.layer.shadowColor = UIColor.blackColor.CGColor;
+    shadow.layer.shadowOpacity = dark ? 0.45 : 0.14;
+    shadow.layer.shadowRadius = 18; shadow.layer.shadowOffset = CGSizeMake(0, 8);
+    shadow.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:shadow.bounds cornerRadius:H / 2].CGPath;
+    [mv addSubview:shadow];
+
+    UIView *panel, *content;
+    if (glass) {
+        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemMaterialDark : UIBlurEffectStyleSystemMaterialLight]];
+        panel = ev; content = ev.contentView;
+        UIView *tint = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
+        tint.backgroundColor = dark ? [UIColor colorWithWhite:0.22 alpha:0.35] : [UIColor colorWithWhite:0.96 alpha:0.45];
+        tint.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [content addSubview:tint];
+    } else {
+        panel = [UIView new];
+        panel.backgroundColor = dark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithWhite:0.98 alpha:1];
+        content = panel;
+    }
+    panel.frame = fr;
+    panel.layer.cornerRadius = H / 2;
     panel.layer.cornerCurve = kCACornerCurveContinuous;
     panel.clipsToBounds = YES;
-    UIView *shadow = [[UIView alloc] initWithFrame:panel.frame];
-    shadow.layer.shadowColor = UIColor.blackColor.CGColor; shadow.layer.shadowOpacity = 0.18; shadow.layer.shadowRadius = 16; shadow.layer.shadowOffset = CGSizeMake(0, 6);
-    shadow.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:shadow.bounds cornerRadius:20].CGPath;
-    [mv addSubview:shadow];
-    UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectInset(panel.bounds, 8, 8)];
-    sv.contentSize = CGSizeMake(sv.bounds.size.width, rows * cellH);
-    CGFloat cw = sv.bounds.size.width / cols;
+    panel.layer.borderWidth = 0.5;
+    panel.layer.borderColor = (dark ? [UIColor colorWithWhite:1 alpha:0.10] : [UIColor colorWithWhite:1 alpha:0.7]).CGColor;
+
+    UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
+    sv.showsHorizontalScrollIndicator = NO;
+    sv.alwaysBounceHorizontal = total > W;
+    sv.delaysContentTouches = NO;
+    CGFloat x = 0;
     for (NSUInteger i = 0; i < items.count; i++) {
-        NSArray *info = KKActionMap()[items[i]];
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.tag = i;
-        b.frame = CGRectMake((i % cols) * cw, (i / cols) * cellH, cw, cellH);
-        UIImageView *iv = [[UIImageView alloc] initWithImage:KKSymbol(info[2], 18, UIImageSymbolWeightRegular)];
-        iv.tintColor = UIColor.labelColor; iv.contentMode = UIViewContentModeCenter;
-        iv.frame = CGRectMake(0, 8, cw, 26); iv.userInteractionEnabled = NO;
-        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(2, 36, cw - 4, 18)];
-        l.text = info[1]; l.font = [UIFont systemFontOfSize:11]; l.textAlignment = NSTextAlignmentCenter; l.textColor = UIColor.labelColor;
-        l.adjustsFontSizeToFitWidth = YES; l.minimumScaleFactor = 0.7; l.userInteractionEnabled = NO;
-        [b addSubview:iv]; [b addSubview:l];
-        [b addTarget:mv action:@selector(pick:) forControlEvents:UIControlEventTouchUpInside];
-        [sv addSubview:b];
+        CGFloat bw = [widths[i] doubleValue];
+        if (i > 0) {
+            UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(x - 0.5, (H - sepH) / 2, 1 / UIScreen.mainScreen.scale, sepH)];
+            sep.backgroundColor = sepC; [sv addSubview:sep];
+        }
+        UIButton *bt = [UIButton buttonWithType:UIButtonTypeCustom];
+        bt.tag = i;
+        bt.frame = CGRectMake(x, 0, bw, H);
+        [bt setTitle:KKActionMap()[items[i]][1] forState:UIControlStateNormal];
+        [bt setTitleColor:textC forState:UIControlStateNormal];
+        [bt setTitleColor:[textC colorWithAlphaComponent:0.35] forState:UIControlStateHighlighted];
+        bt.titleLabel.font = font;
+        [bt addTarget:mv action:@selector(pick:) forControlEvents:UIControlEventTouchUpInside];
+        [sv addSubview:bt];
+        x += bw;
     }
+    sv.contentSize = CGSizeMake(x, H);
     [content addSubview:sv];
     [mv addSubview:panel];
+
     mv.alpha = 0;
-    panel.transform = CGAffineTransformMakeScale(0.94, 0.94);
+    panel.transform = CGAffineTransformMakeScale(0.9, 0.9);
+    shadow.transform = panel.transform;
     [w addSubview:mv];
-    [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.8 initialSpringVelocity:0.5 options:0 animations:^{ mv.alpha = 1; panel.transform = CGAffineTransformIdentity; } completion:nil];
+    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.6 options:0 animations:^{
+        mv.alpha = 1; panel.transform = CGAffineTransformIdentity; shadow.transform = CGAffineTransformIdentity;
+    } completion:nil];
 }
 
 #pragma mark - 按钮
@@ -836,7 +869,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     NSArray *info = KKActionMap()[aid];
     KKButton *b = [KKButton buttonWithType:UIButtonTypeSystem];
     b.actionID = aid;
-    UIImage *img = KKSymbol(info[2], label ? 12 : 15, UIImageSymbolWeightRegular);
+    UIImage *img = KKSymbol(info[2], label ? 12 : (pill ? 17 : 15), UIImageSymbolWeightRegular);
     if (img) [b setImage:img forState:UIControlStateNormal];
     if (label || !img) {
         [b setTitle:info[1] forState:UIControlStateNormal];
@@ -845,13 +878,26 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     }
     b.tintColor = UIColor.labelColor;
     if (pill) {
+        // 和系统功能键同款：灰色方块 + 底部 1pt 硬阴影；配色开了就跟随「功能键」颜色
+        UIColor *fl = KKB(@"ColorsEnabled") ? KKHexColor(KKS(@"FuncBgL")) : nil;
+        UIColor *fd = KKB(@"ColorsEnabled") ? KKHexColor(KKS(@"FuncBgD")) : nil;
+        UIColor *tl = KKB(@"ColorsEnabled") ? KKHexColor(KKS(@"FuncFgL")) : nil;
+        UIColor *td = KKB(@"ColorsEnabled") ? KKHexColor(KKS(@"FuncFgD")) : nil;
         b.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-            return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:1 alpha:0.16] : [UIColor colorWithWhite:1 alpha:0.9];
+            BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
+            if (dk) return fd ?: [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92];
+            return fl ?: [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92];
         }];
-        b.layer.cornerRadius = KKB(@"KeyRound") ? 9 : 6;
-        if (KKB(@"TextureKeys")) { b.layer.borderWidth = 0.5; b.layer.borderColor = [UIColor colorWithWhite:0.5 alpha:0.35].CGColor; }
+        b.tintColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+            BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
+            return (dk ? td : tl) ?: (dk ? UIColor.whiteColor : UIColor.blackColor);
+        }];
+        [b setTitleColor:b.tintColor forState:UIControlStateNormal];
+        b.layer.cornerRadius = KKB(@"KeyRound") ? 8.5 : 5.5;
+        b.layer.cornerCurve = kCACornerCurveContinuous;
+        if (KKB(@"TextureKeys")) { b.layer.borderWidth = 0.5; b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor; }
         b.layer.shadowColor = UIColor.blackColor.CGColor;
-        b.layer.shadowOpacity = KKB(@"TextureKeys") ? 0.28 : 0.18;
+        b.layer.shadowOpacity = 0.32;
         b.layer.shadowOffset = CGSizeMake(0, 1);
         b.layer.shadowRadius = 0;
     }
@@ -867,6 +913,29 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
 
 #pragma mark - 工具栏（键盘上方）
 
+// 玻璃面板的着色层：键盘、工具栏共用，保证两块颜色一致
+static void KKStyleGlassTint(UIView *tint, UITraitCollection *tc) {
+    if (!tint) return;
+    BOOL dark = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UIColor *bg = (KKOn() && KKB(@"ColorsEnabled")) ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
+    CGFloat strength = KKD(dark ? @"TintD" : @"TintL");
+    if (strength <= 0 || strength > 1) strength = dark ? 0.45 : 0.5;
+    if (!bg) bg = dark ? [UIColor colorWithWhite:0.10 alpha:1] : [UIColor colorWithRed:0.82 green:0.84 blue:0.87 alpha:1];
+    tint.backgroundColor = [bg colorWithAlphaComponent:CGColorGetAlpha(bg.CGColor) * strength];
+}
+// 工具栏在不在：在的话键盘面板顶部改直角，两块拼成一块
+static BOOL gToolbarShowing;
+static NSHashTable *gBackdrops;
+static NSHashTable *gToolbars;
+static void KKNoteToolbarShowing(BOOL unused) {
+    BOOL on = NO;
+    for (UIView *t in gToolbars.allObjects) if (t.window && !t.hidden && [[t valueForKey:@"glass"] boolValue]) { on = YES; break; }
+    if (gToolbarHidden) on = NO;
+    if (gToolbarShowing == on) return;
+    gToolbarShowing = on;
+    for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+}
+
 @interface KKToolbar : UIInputView
 @property BOOL glass;
 @property (strong) UIVisualEffectView *panel;
@@ -875,9 +944,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
 - (void)rebuild;
 @end
 
-static NSHashTable *gToolbars;
-
-static CGFloat KKRowH(void) { return 40; }
+static CGFloat KKRowH(void) { return [KKP(@"ToolbarStyle") integerValue] == 0 ? 50 : 40; }
 static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
 @implementation KKToolbar
@@ -890,11 +957,13 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
         if (glass) {
             // 玻璃质感：自己画一块圆角毛玻璃，和键盘面板风格一致
             self.backgroundColor = UIColor.clearColor;
-            self.panel = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
-            self.panel.layer.cornerRadius = 16;
+            self.panel = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+            self.panel.layer.cornerRadius = 22;
             self.panel.layer.cornerCurve = kCACornerCurveContinuous;
             self.panel.clipsToBounds = YES;
             self.panel.userInteractionEnabled = NO;
+            UIView *tint = [UIView new]; tint.tag = 2; tint.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [self.panel.contentView addSubview:tint];
             [self addSubview:self.panel];
         }
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -906,12 +975,17 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
     }
     return self;
 }
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    dispatch_async(dispatch_get_main_queue(), ^{ KKNoteToolbarShowing(NO); });
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)p { [super traitCollectionDidChange:p]; [self setNeedsLayout]; }
 - (CGSize)intrinsicContentSize {
     if (gToolbarHidden) return CGSizeMake(UIViewNoIntrinsicMetric, 0);
     return CGSizeMake(UIViewNoIntrinsicMetric, KKRowH() * KKRowCount() + 4);
 }
 - (NSString *)currentSig {
-    return [NSString stringWithFormat:@"%@|%@|%@|%@|%d", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden];
+    return [NSString stringWithFormat:@"%@|%@|%@|%@|%d|%.0f|%ld", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden, self.bounds.size.width, (long)gPrefsGen];
 }
 - (void)rebuild {
     self.sig = [self currentSig];
@@ -928,15 +1002,23 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
         sv.showsHorizontalScrollIndicator = NO;
         sv.alwaysBounceHorizontal = YES;
         sv.delaysContentTouches = NO;
-        CGFloat x = 6;
         NSUInteger from = i * per, to = MIN(items.count, from + per);
+        CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
+        CGFloat side = self.glass ? 9 : 6, gap = 6, x = side;
+        CGFloat bh = pill ? 40 : KKRowH() - 8, by = (KKRowH() - bh) / 2 + (pill ? 1 : 0);
+        // 按键风格 + 纯图标：像一排键一样等宽铺满；放不下时每个最小 36 宽，横向滑动
+        BOOL even = pill && !label && to > from;
+        CGFloat ew = 0;
+        if (even) { NSUInteger c = to - from; ew = floor((W - side * 2 - gap * (c - 1)) / c); if (ew < 36) ew = 36; if (ew > 64) ew = 64; }
+        if (even) { CGFloat used = ew * (to - from) + gap * (to - from - 1); if (used < W - side * 2) x = round((W - used) / 2); }
         for (NSUInteger k = from; k < to; k++) {
-            KKButton *b = KKMakeButton(items[k], label, pill, KKRowH() - 8);
-            b.frame = CGRectMake(x, 4, b.frame.size.width, b.frame.size.height);
+            KKButton *b = KKMakeButton(items[k], label, pill, bh);
+            CGFloat bw = even ? ew : b.frame.size.width;
+            b.frame = CGRectMake(x, by, bw, bh);
             [sv addSubview:b];
-            x += b.frame.size.width + 6;
+            x += bw + gap;
         }
-        sv.contentSize = CGSizeMake(x, KKRowH());
+        sv.contentSize = CGSizeMake(x - gap + side, KKRowH());
         [self addSubview:sv];
         [self.rows addObject:sv];
     }
@@ -947,19 +1029,27 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
     [super layoutSubviews];
     if (![self.sig isEqualToString:[self currentSig]]) [self rebuild];
     CGFloat w = self.bounds.size.width;
-    if (self.panel) { self.panel.frame = CGRectMake(4, 2, w - 8, self.bounds.size.height - 2); [self sendSubviewToBack:self.panel]; }
+    if (self.panel) {
+        // 顶部圆角、底部直角，向下多盖 2pt，和键盘面板拼成一整块
+        self.panel.frame = CGRectMake(4, 0, w - 8, self.bounds.size.height + 2);
+        self.panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        self.panel.layer.cornerRadius = 22;
+        KKStyleGlassTint([self.panel.contentView viewWithTag:2], self.traitCollection);
+        [self sendSubviewToBack:self.panel];
+    }
     for (NSUInteger i = 0; i < self.rows.count; i++) {
         UIScrollView *sv = self.rows[i];
-        sv.frame = CGRectMake(0, 2 + i * KKRowH(), w, KKRowH());
+        sv.frame = CGRectMake(0, 1 + i * KKRowH(), w, KKRowH());
         // 按钮不够一屏时居中
         CGFloat cw = sv.contentSize.width;
-        sv.contentInset = cw < w ? UIEdgeInsetsMake(0, (w - cw) / 2, 0, 0) : UIEdgeInsetsZero;
+        sv.contentInset = (cw < w && !(sv.subviews.firstObject.frame.origin.x > 12)) ? UIEdgeInsetsMake(0, (w - cw) / 2, 0, 0) : UIEdgeInsetsZero;
     }
 }
 @end
 
 static void KKApplyToolbarVisibility(void) {
     for (KKToolbar *t in gToolbars.allObjects) { [t rebuild]; }
+    KKNoteToolbarShowing(NO);
     [KKFirstResponder() reloadInputViews];
 }
 
@@ -1397,6 +1487,7 @@ static const void *kKKPanelKey = &kKKPanelKey;
 %hook UIKBInputBackdropView
 - (void)layoutSubviews {
     %orig;
+    self.clipsToBounds = NO;
     UIView *panel = objc_getAssociatedObject(self, kKKPanelKey);
     BOOL glass = KKOn() && KKB(@"Glass");
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
@@ -1411,7 +1502,7 @@ static const void *kKKPanelKey = &kKKPanelKey;
         panel.userInteractionEnabled = NO;
         panel.clipsToBounds = YES;
         panel.layer.cornerCurve = kCACornerCurveContinuous;
-        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
+        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
         ev.tag = 1; ev.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [panel addSubview:ev];
         UIView *tint = [UIView new];
@@ -1420,19 +1511,24 @@ static const void *kKKPanelKey = &kKKPanelKey;
         objc_setAssociatedObject(self, kKKPanelKey, panel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (panel.superview != self) [self addSubview:panel];
+    if (!gBackdrops) gBackdrops = [NSHashTable weakObjectsHashTable];
+    [gBackdrops addObject:self];
     for (UIView *v in self.subviews) if (v != panel) v.alpha = 0;   // 藏起系统背景
     [self bringSubviewToFront:panel];
     CGRect b = self.bounds;
-    panel.frame = glass ? CGRectInset(b, 4, 3) : b;
-    panel.layer.cornerRadius = glass ? 18 : 0;
     UIView *ev = [panel viewWithTag:1], *tint = [panel viewWithTag:2];
     ev.hidden = !glass;
-    ev.frame = panel.bounds; tint.frame = panel.bounds;
     if (glass) {
-        CGFloat strength = KKD(dark ? @"TintD" : @"TintL");
-        if (strength <= 0 || strength > 1) strength = dark ? 0.45 : 0.5;
-        tint.backgroundColor = bg ? [bg colorWithAlphaComponent:CGColorGetAlpha(bg.CGColor) * strength] : UIColor.clearColor;
+        // 整块圆角玻璃：上方有工具栏时顶部直角接上去，底部贴屏幕边
+        BOOL joined = gToolbarShowing && !gToolbarHidden;
+        panel.frame = CGRectMake(4, joined ? -1 : 0, b.size.width - 8, b.size.height + (joined ? 1 : 0) + 40);
+        panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        panel.layer.cornerRadius = joined ? 0 : 22;
+        ev.frame = panel.bounds; tint.frame = panel.bounds;
+        KKStyleGlassTint(tint, self.traitCollection);
     } else {
+        panel.frame = b; panel.layer.cornerRadius = 0;
+        ev.frame = panel.bounds; tint.frame = panel.bounds;
         tint.backgroundColor = bg;
     }
 }
@@ -1448,6 +1544,7 @@ static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, co
     if (![oldLook isEqualToString:gLookSig]) dispatch_async(dispatch_get_main_queue(), ^{ @try { [[%c(UIKeyboardCache) sharedInstance] purge]; } @catch (NSException *e) {} });
     dispatch_async(dispatch_get_main_queue(), ^{
         for (KKToolbar *t in gToolbars.allObjects) [t setNeedsLayout];
+        for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
     });
 }
 
