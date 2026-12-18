@@ -109,6 +109,7 @@ static NSDictionary *KKReadCFPrefs(void) {
     return d ? CFBridgingRelease(d) : @{};
 }
 
+static NSString *gLookSig = @"";   // 外观设置指纹，用于让键盘缓存失效
 static void KKLoadPrefs(void) {
     NSDictionary *d = nil;
     if (gSB) {
@@ -173,8 +174,6 @@ static NSString *KKKBColorString(NSString *hex) {
     [c getRed:&r green:&g blue:&b alpha:&a];
     return [NSString stringWithFormat:@"rgba(%d,%d,%d,%f)", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255), a];
 }
-static NSString *gLookSig = @"";   // 外观设置指纹，用于让键盘缓存失效
-
 static __weak id gCapturedFR;
 @interface UIResponder (KeyKit)
 - (void)kk_captureFirstResponder:(id)sender;
