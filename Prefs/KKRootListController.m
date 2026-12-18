@@ -1,0 +1,745 @@
+// KeyKit 设置页（模块首页 + 顶栏 / 滑键 / 底栏 / 键盘配色 子页）
+#import "vendor/include/Preferences/PSListController.h"
+#import "vendor/include/Preferences/PSSpecifier.h"
+#import <notify.h>
+#import <spawn.h>
+#import <roothide.h>
+#import "Shared/KKShared.h"
+
+@interface PSListController (KKPrivate)
+- (NSInteger)indexForIndexPath:(NSIndexPath *)ip;
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip;
+- (void)reloadSpecifiers;
+@end
+
+#define KKAccent [UIColor colorWithRed:0.36 green:0.33 blue:0.93 alpha:1]
+
+static UIColor *KKHex(NSString *h) {
+    if (![h isKindOfClass:NSString.class] || !h.length) return nil;
+    NSString *x = [h stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"# "]];
+    unsigned long long v = 0;
+    if (![[NSScanner scannerWithString:x] scanHexLongLong:&v]) return nil;
+    if (x.length == 6) v = (v << 8) | 0xFF; else if (x.length != 8) return nil;
+    return [UIColor colorWithRed:((v >> 24) & 255) / 255.0 green:((v >> 16) & 255) / 255.0 blue:((v >> 8) & 255) / 255.0 alpha:(v & 255) / 255.0];
+}
+static NSString *KKHexString(UIColor *c) {
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    return [NSString stringWithFormat:@"#%02X%02X%02X%02X", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255), (int)lround(a * 255)];
+}
+static UIImage *KKCellIcon(NSString *sym, UIColor *bg) {
+    UIImage *g = [[UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:bg renderingMode:UIImageRenderingModeAlwaysOriginal];
+    UIImage *img = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(29, 29)] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        [[bg colorWithAlphaComponent:0.15] setFill]; [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 29, 29) cornerRadius:8] fill];
+        if (g) [g drawInRect:CGRectMake((29 - g.size.width) / 2, (29 - g.size.height) / 2, g.size.width, g.size.height)];
+    }];
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+static UIImage *KKBigIcon(NSString *sym, UIColor *c1, UIColor *c2, CGFloat s) {
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(s, s)] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, s, s) cornerRadius:s * 0.24];
+        CGContextSaveGState(ctx.CGContext); [p addClip];
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGGradientRef gr = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)@[(id)c1.CGColor, (id)c2.CGColor], NULL);
+        CGContextDrawLinearGradient(ctx.CGContext, gr, CGPointZero, CGPointMake(s, s), 0);
+        CGGradientRelease(gr); CGColorSpaceRelease(cs);
+        CGContextRestoreGState(ctx.CGContext);
+        UIImage *g = [[UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:s * 0.42 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+        [g drawInRect:CGRectMake((s - g.size.width) / 2, (s - g.size.height) / 2, g.size.width, g.size.height)];
+    }];
+}
+
+#pragma mark - 读写
+
+static id KKGet(NSString *k) {
+    CFPreferencesAppSynchronize(KKDOMAIN);
+    id v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)k, KKDOMAIN));
+    return v ?: KKDefaults()[k];
+}
+static void KKSet(NSString *k, id v) {
+    CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)v, KKDOMAIN);
+    CFPreferencesAppSynchronize(KKDOMAIN);
+    notify_post(KKNOTIFY);
+}
+static NSDictionary *KKAllStored(void) {
+    CFPreferencesAppSynchronize(KKDOMAIN);
+    CFArrayRef keys = CFPreferencesCopyKeyList(KKDOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (!keys) return @{};
+    CFDictionaryRef d = CFPreferencesCopyMultiple(keys, KKDOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    CFRelease(keys);
+    return d ? CFBridgingRelease(d) : @{};
+}
+static BOOL KKKeyMatches(NSString *k, NSArray *prefixes) {
+    if (!prefixes) return YES;
+    for (NSString *p in prefixes) if ([k hasPrefix:p]) return YES;
+    return NO;
+}
+static BOOL KKOnKey(NSString *k) { return [KKGet(k) boolValue]; }
+
+#pragma mark - 动作选择
+
+@interface KKActionPicker : UITableViewController
+@property (copy) NSString *current;
+@property BOOL allowNone, allowText;
+@property (copy) void (^onPick)(NSString *aid);
+@end
+@implementation KKActionPicker
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = @"选择动作"; }
+- (NSArray *)extras {
+    NSMutableArray *a = [NSMutableArray array];
+    if (self.allowNone) [a addObject:@[@"", @"无", @"nosign"]];
+    if (self.allowText) [a addObject:@[@"txt:", [self.current hasPrefix:@"txt:"] ? [NSString stringWithFormat:@"输入文字：%@", [self.current substringFromIndex:4]] : @"输入文字…", @"character.cursor.ibeam"]];
+    return a;
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return [self extras].count ? 2 : 1; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return ([self extras].count && s == 0) ? [self extras].count : KKAllActions().count; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"a"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"a"];
+    NSArray *it = ([self extras].count && ip.section == 0) ? [self extras][ip.row] : KKAllActions()[ip.row];
+    c.textLabel.text = it[1];
+    c.imageView.image = [UIImage systemImageNamed:it[2]];
+    c.imageView.tintColor = UIColor.systemOrangeColor;
+    BOOL sel = [it[0] isEqualToString:@"txt:"] ? [self.current hasPrefix:@"txt:"] : ([it[0] length] ? [self.current isEqualToString:it[0]] : !self.current.length);
+    c.accessoryType = sel ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    NSString *aid = ([self extras].count && ip.section == 0) ? [self extras][ip.row][0] : KKAllActions()[ip.row][0];
+    if ([aid isEqualToString:@"txt:"]) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"输入文字" message:@"滑动时插入这段文字" preferredStyle:UIAlertControllerStyleAlert];
+        [a addTextFieldWithConfigurationHandler:^(UITextField *f) { f.text = [self.current hasPrefix:@"txt:"] ? [self.current substringFromIndex:4] : @""; }];
+        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { [tv deselectRowAtIndexPath:ip animated:YES]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            NSString *t = a.textFields.firstObject.text;
+            if (self.onPick) self.onPick(t.length ? [@"txt:" stringByAppendingString:t] : @"");
+            [self.navigationController popViewControllerAnimated:YES];
+        }]];
+        [self presentViewController:a animated:YES completion:nil];
+        return;
+    }
+    if (self.onPick) self.onPick(aid);
+    [self.navigationController popViewControllerAnimated:YES];
+}
+@end
+
+static NSString *KKAidTitle(NSString *aid) {
+    if ([aid hasPrefix:@"txt:"]) return [NSString stringWithFormat:@"「%@」", [aid substringFromIndex:4]];
+    return KKActionTitle(aid);
+}
+
+#pragma mark - 动作列表（顶栏 / 底栏 / 菜单）
+
+@interface KKOrderController : UITableViewController
+@property (copy) NSString *key;
+@property (copy) NSString *longKey;   // 底栏：每个快捷方式的长按动作
+@property (strong) NSMutableArray *items;
+@end
+@implementation KKOrderController
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    NSArray *v = KKGet(self.key);
+    self.items = [NSMutableArray array];
+    for (id a in ([v isKindOfClass:NSArray.class] ? v : @[])) if (KKActionMap()[a]) [self.items addObject:a];
+    self.tableView.editing = YES;
+    self.tableView.allowsSelectionDuringEditing = YES;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"重置设置" style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
+}
+- (void)save { KKSet(self.key, self.items.copy); }
+- (void)reset {
+    self.items = [KKDefaults()[self.key] mutableCopy];
+    [self save];
+    if (self.longKey) KKSet(self.longKey, KKDefaults()[self.longKey]);
+    [self.tableView reloadData];
+}
+- (NSDictionary *)longMap { id m = self.longKey ? KKGet(self.longKey) : nil; return [m isKindOfClass:NSDictionary.class] ? m : @{}; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 0 ? @"启用的快捷方式" : @"禁用的快捷方式"; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    if (s != 0) return nil;
+    return self.longKey ? @"拖动右侧把手排序。点任意一项可设置它的长按动作。" : @"拖动右侧把手排序。按钮长按：光标/删除类会连续执行，其他按钮长按弹出动作菜单。";
+}
+- (NSArray *)available {
+    NSMutableArray *a = [NSMutableArray array];
+    for (NSArray *it in KKAllActions()) if (![self.items containsObject:it[0]]) [a addObject:it];
+    return a;
+}
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? self.items.count : [self available].count; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"o"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"o"];
+    NSArray *it = ip.section == 0 ? KKActionMap()[self.items[ip.row]] : [self available][ip.row];
+    c.textLabel.text = it[1];
+    NSString *lp = ip.section == 0 ? [self longMap][it[0]] : nil;
+    c.detailTextLabel.text = lp.length ? [@"长按：" stringByAppendingString:KKAidTitle(lp)] : nil;
+    c.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    c.imageView.image = [UIImage systemImageNamed:it[2]];
+    c.imageView.tintColor = UIColor.systemOrangeColor;
+    return c;
+}
+- (UITableViewCellEditingStyle)tableView:(UITableView *)tv editingStyleForRowAtIndexPath:(NSIndexPath *)ip {
+    return ip.section == 0 ? UITableViewCellEditingStyleDelete : UITableViewCellEditingStyleInsert;
+}
+- (void)tableView:(UITableView *)tv commitEditingStyle:(UITableViewCellEditingStyle)st forRowAtIndexPath:(NSIndexPath *)ip {
+    if (ip.section == 0) [self.items removeObjectAtIndex:ip.row];
+    else [self.items addObject:[self available][ip.row][0]];
+    [self save];
+    [tv reloadData];
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == 1) { [self tableView:tv commitEditingStyle:UITableViewCellEditingStyleInsert forRowAtIndexPath:ip]; return; }
+    if (!self.longKey) return;
+    NSString *aid = self.items[ip.row];
+    KKActionPicker *p = [KKActionPicker new];
+    p.title = [NSString stringWithFormat:@"%@ · 长按", KKActionTitle(aid)];
+    p.allowNone = YES; p.allowText = YES;
+    p.current = [self longMap][aid];
+    NSString *lk = self.longKey;
+    p.onPick = ^(NSString *x) {
+        NSMutableDictionary *m = [KKGet(lk) isKindOfClass:NSDictionary.class] ? [KKGet(lk) mutableCopy] : [NSMutableDictionary dictionary];
+        if (x.length) m[aid] = x; else [m removeObjectForKey:aid];
+        KKSet(lk, m);
+    };
+    [self.navigationController pushViewController:p animated:YES];
+}
+- (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self.tableView reloadData]; }
+- (BOOL)tableView:(UITableView *)tv canMoveRowAtIndexPath:(NSIndexPath *)ip { return ip.section == 0; }
+- (NSIndexPath *)tableView:(UITableView *)tv targetIndexPathForMoveFromRowAtIndexPath:(NSIndexPath *)from toProposedIndexPath:(NSIndexPath *)to {
+    if (to.section != 0) return [NSIndexPath indexPathForRow:self.items.count - 1 inSection:0];
+    return to;
+}
+- (void)tableView:(UITableView *)tv moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+    id x = self.items[from.row];
+    [self.items removeObjectAtIndex:from.row];
+    [self.items insertObject:x atIndex:to.row];
+    [self save];
+}
+@end
+
+#pragma mark - 编辑按键（滑键）
+
+static NSMutableDictionary *KKSwipeMap(void) {
+    NSDictionary *m = KKGet(@"SwipeMap");
+    NSMutableDictionary *r = [NSMutableDictionary dictionary];
+    if ([m isKindOfClass:NSDictionary.class]) for (NSString *k in m) r[k] = [m[k] mutableCopy];
+    return r;
+}
+static NSString *KKSwipeSummary(NSDictionary *m) {
+    NSMutableArray *a = [NSMutableArray array];
+    for (NSString *d in KKDirections()) if ([m[d] length]) [a addObject:[NSString stringWithFormat:@"%@%@", @{@"up": @"↑", @"down": @"↓", @"left": @"←", @"right": @"→", @"long": @"●"}[d], KKAidTitle(m[d])]];
+    return [a componentsJoinedByString:@" "];
+}
+
+@interface KKKeyController : UITableViewController
+@property (copy) NSString *keyID;
+@property (copy) NSString *keyTitle;
+@end
+@implementation KKKeyController
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = self.keyTitle; }
+- (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self.tableView reloadData]; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return KKDirections().count; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s { return @"在这个键上往对应方向滑或长按，执行动作或输入文字。没设置的方向保持系统原样。"; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"k"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"k"];
+    NSString *d = KKDirections()[ip.row];
+    c.textLabel.text = KKDirTitle(d);
+    c.imageView.image = [UIImage systemImageNamed:@{@"up": @"arrow.up", @"down": @"arrow.down", @"left": @"arrow.left", @"right": @"arrow.right", @"long": @"hand.point.up.left"}[d]];
+    c.imageView.tintColor = KKAccent;
+    NSString *aid = KKSwipeMap()[self.keyID][d];
+    c.detailTextLabel.text = aid.length ? KKAidTitle(aid) : @"无";
+    c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    NSString *d = KKDirections()[ip.row];
+    KKActionPicker *p = [KKActionPicker new];
+    p.allowNone = YES; p.allowText = YES;
+    p.current = KKSwipeMap()[self.keyID][d];
+    NSString *kid = self.keyID;
+    p.onPick = ^(NSString *aid) {
+        NSMutableDictionary *all = KKSwipeMap();
+        NSMutableDictionary *m = all[kid] ?: [NSMutableDictionary dictionary];
+        if (aid.length) m[d] = aid; else [m removeObjectForKey:d];
+        if (m.count) all[kid] = m; else [all removeObjectForKey:kid];
+        KKSet(@"SwipeMap", all);
+    };
+    [self.navigationController pushViewController:p animated:YES];
+}
+@end
+
+@interface KKSwipeController : UITableViewController
+@end
+@implementation KKSwipeController
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"编辑按键";
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"重置设置" style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
+}
+- (void)reset { KKSet(@"SwipeMap", KKDefaults()[@"SwipeMap"]); [self.tableView reloadData]; }
+- (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self.tableView reloadData]; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
+- (NSArray *)keysInSection:(NSInteger)s {
+    NSArray *all = KKAllKeys();
+    if (s == 0) return [all subarrayWithRange:NSMakeRange(0, 26)];
+    if (s == 1) return [all subarrayWithRange:NSMakeRange(26, 10)];
+    return [all subarrayWithRange:NSMakeRange(36, all.count - 36)];
+}
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return @[@"字母键", @"数字键", @"功能键"][s]; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s { return s == 2 ? @"删除键按下时系统就会删一个字，所以删除键上的手势会先删一个字再执行。用滑键时建议在系统设置里关掉「滑行键入」。" : nil; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return [self keysInSection:s].count; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"s"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"s"];
+    NSArray *k = [self keysInSection:ip.section][ip.row];
+    c.textLabel.text = k[1];
+    c.detailTextLabel.text = KKSwipeSummary(KKSwipeMap()[k[0]]);
+    c.detailTextLabel.font = [UIFont systemFontOfSize:13];
+    c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    NSArray *k = [self keysInSection:ip.section][ip.row];
+    KKKeyController *kc = [KKKeyController new];
+    kc.keyID = k[0]; kc.keyTitle = k[1];
+    [self.navigationController pushViewController:kc animated:YES];
+}
+@end
+
+#pragma mark - 多行文本编辑
+
+@interface KKTextController : UIViewController
+@property (copy) NSString *key;
+@property (copy) NSString *hint;
+@property (strong) UITextView *tv;
+@end
+@implementation KKTextController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    UILabel *h = [UILabel new];
+    h.text = self.hint; h.numberOfLines = 0; h.font = [UIFont systemFontOfSize:13]; h.textColor = UIColor.secondaryLabelColor;
+    h.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:h];
+    self.tv = [UITextView new];
+    self.tv.font = [self.key isEqualToString:@"Script"] ? [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular] : [UIFont systemFontOfSize:16];
+    self.tv.layer.cornerRadius = 12;
+    self.tv.textContainerInset = UIEdgeInsetsMake(10, 8, 10, 8);
+    self.tv.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.tv.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    self.tv.smartQuotesType = UITextSmartQuotesTypeNo;
+    self.tv.smartDashesType = UITextSmartDashesTypeNo;
+    id v = KKGet(self.key);
+    self.tv.text = [v isKindOfClass:NSString.class] ? v : @"";
+    self.tv.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.tv];
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [h.topAnchor constraintEqualToAnchor:g.topAnchor constant:12],
+        [h.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
+        [h.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-20],
+        [self.tv.topAnchor constraintEqualToAnchor:h.bottomAnchor constant:10],
+        [self.tv.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
+        [self.tv.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
+        [self.tv.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12],
+    ]];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
+}
+- (void)save { KKSet(self.key, self.tv.text ?: @""); [self.navigationController popViewControllerAnimated:YES]; }
+- (void)viewWillDisappear:(BOOL)a { [super viewWillDisappear:a]; KKSet(self.key, self.tv.text ?: @""); }
+@end
+
+#pragma mark - 页面基类
+
+@interface KKPage : PSListController <UIColorPickerViewControllerDelegate, UIDocumentPickerDelegate, UITextFieldDelegate>
+@property (copy) NSString *pickingColorKey;
+@property (copy) NSArray *importPrefixes;
+@property BOOL importing;
+@property (strong) UIColor *savedTint;
+- (NSString *)plistName;
+- (NSDictionary *)meta;
+@end
+
+@implementation KKPage
+- (NSString *)plistName { return @"Root"; }
+- (NSDictionary *)meta { return @{}; }
+- (NSArray *)specifiers {
+    if (!_specifiers) _specifiers = [self loadSpecifiersFromPlistName:[self plistName] target:self bundle:[NSBundle bundleForClass:KKPage.class]];
+    return _specifiers;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = [self meta][@"title"] ?: @"KeyKit";
+    [self table].tintColor = KKAccent;
+    [self rebuildHeader];
+}
+- (void)viewWillAppear:(BOOL)a {
+    [super viewWillAppear:a];
+    UINavigationBar *nb = self.navigationController.navigationBar;
+    if (!self.savedTint) self.savedTint = nb.tintColor ?: UIColor.systemBlueColor;
+    [self rebuildHeader];
+    [[self table] reloadData];
+}
+- (void)viewWillDisappear:(BOOL)a { [super viewWillDisappear:a]; }
+- (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)sp {
+    [super setPreferenceValue:value specifier:sp];
+    if ([[sp propertyForKey:@"kkRefresh"] boolValue]) dispatch_async(dispatch_get_main_queue(), ^{ [self rebuildHeader]; });
+}
+// 顶部卡片
+- (void)rebuildHeader {
+    NSDictionary *m = [self meta];
+    if (!m[@"title"]) return;
+    UITableView *tv = [self table];
+    CGFloat W = tv.bounds.size.width ?: UIScreen.mainScreen.bounds.size.width;
+    BOOL test = [m[@"test"] boolValue];
+    CGFloat cardH = 96, H = 12 + cardH + (test ? 56 : 8);
+    UIView *wrap = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16, 12, W - 32, cardH)];
+    card.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    card.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    card.layer.cornerRadius = 16; card.layer.cornerCurve = kCACornerCurveContinuous;
+    UIImageView *iv = [[UIImageView alloc] initWithImage:KKBigIcon(m[@"sym"], KKHex(m[@"c1"]), KKHex(m[@"c2"]), 60)];
+    iv.frame = CGRectMake(16, (cardH - 60) / 2, 60, 60);
+    [card addSubview:iv];
+    UILabel *t = [UILabel new];
+    t.text = m[@"title"]; t.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    [t sizeToFit];
+    t.frame = CGRectMake(90, 16, MIN(t.bounds.size.width, W - 32 - 90 - 70), 26);
+    [card addSubview:t];
+    UILabel *badge = [UILabel new];
+    badge.text = [NSString stringWithFormat:@" %@ ", m[@"badge"]];
+    badge.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    badge.textColor = KKAccent; badge.backgroundColor = [KKAccent colorWithAlphaComponent:0.12];
+    badge.layer.cornerRadius = 5; badge.clipsToBounds = YES;
+    [badge sizeToFit];
+    badge.frame = CGRectMake(CGRectGetMaxX(t.frame) + 6, 21, badge.bounds.size.width + 4, 17);
+    [card addSubview:badge];
+    UILabel *st = [UILabel new];
+    st.frame = CGRectMake(90, 44, W - 32 - 100, 20);
+    st.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    NSString *status = m[@"status"];
+    BOOL on = YES;
+    if ([status isEqualToString:@"count"]) {
+        int n = 0; for (NSString *k in @[@"ToolbarEnabled", @"SwipeEnabled", @"DockEnabled"]) n += KKOnKey(k);
+        on = KKOnKey(@"Enabled") && n > 0;
+        status = KKOnKey(@"Enabled") ? [NSString stringWithFormat:@"%d 个模块已启用", n] : @"总开关已关闭";
+    } else if (m[@"onKey"]) {
+        on = KKOnKey(m[@"onKey"]);
+        status = [NSString stringWithFormat:@"%@%@", m[@"name"], on ? @"已启用" : @"未启用"];
+    }
+    NSMutableAttributedString *as = [[NSMutableAttributedString alloc] initWithString:@"● " attributes:@{NSForegroundColorAttributeName: on ? UIColor.systemGreenColor : UIColor.systemGrayColor, NSFontAttributeName: [UIFont systemFontOfSize:11]}];
+    [as appendAttributedString:[[NSAttributedString alloc] initWithString:status attributes:@{NSForegroundColorAttributeName: UIColor.labelColor}]];
+    st.attributedText = as;
+    [card addSubview:st];
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(90, 66, W - 32 - 100, 18)];
+    sub.text = m[@"sub"]; sub.font = [UIFont systemFontOfSize:12]; sub.textColor = UIColor.secondaryLabelColor;
+    sub.adjustsFontSizeToFitWidth = YES; sub.minimumScaleFactor = 0.8;
+    [card addSubview:sub];
+    [wrap addSubview:card];
+    if (test) {
+        // 试用输入框：改完设置直接在这里看效果
+        UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(16, CGRectGetMaxY(card.frame) + 10, W - 32, 38)];
+        f.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        f.placeholder = @"在这里试试，看起来怎么样？";
+        f.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+        f.layer.cornerRadius = 10;
+        f.leftView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"keyboard"]];
+        f.leftView.tintColor = UIColor.tertiaryLabelColor;
+        f.leftView.frame = CGRectMake(0, 0, 34, 20); f.leftView.contentMode = UIViewContentModeCenter;
+        f.leftViewMode = UITextFieldViewModeAlways;
+        f.returnKeyType = UIReturnKeyDone;
+        f.delegate = self;
+        [wrap addSubview:f];
+    }
+    tv.tableHeaderView = wrap;
+}
+- (BOOL)textFieldShouldReturn:(UITextField *)f { [f resignFirstResponder]; return YES; }
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [super tableView:tv cellForRowAtIndexPath:ip];
+    PSSpecifier *sp = nil;
+    @try { sp = [self specifierAtIndex:[self indexForIndexPath:ip]]; } @catch (NSException *e) {}
+    NSString *sym = [sp propertyForKey:@"kkSymbol"];
+    if (sym) c.imageView.image = KKCellIcon(sym, KKHex([sp propertyForKey:@"kkColor"]) ?: KKAccent);
+    if ([c respondsToSelector:NSSelectorFromString(@"control")]) {
+        id ctl = nil; @try { ctl = [c valueForKey:@"control"]; } @catch (NSException *e) {}
+        if ([ctl isKindOfClass:UISwitch.class]) ((UISwitch *)ctl).onTintColor = KKAccent;
+        if ([ctl isKindOfClass:UISlider.class]) ((UISlider *)ctl).minimumTrackTintColor = KKAccent;
+        if ([ctl isKindOfClass:UISegmentedControl.class]) ((UISegmentedControl *)ctl).selectedSegmentTintColor = UIColor.systemBackgroundColor;
+    }
+    NSString *module = [sp propertyForKey:@"kkModule"];
+    NSString *colorKey = [sp propertyForKey:@"kkColorKey"];
+    if (sp.cellType == PSButtonCell) {
+        NSString *act = [sp propertyForKey:@"action"];
+        BOOL nav = [[sp propertyForKey:@"kkNav"] boolValue] || module || colorKey;
+        BOOL danger = [[sp propertyForKey:@"kkDanger"] boolValue];
+        c.textLabel.textColor = danger ? UIColor.systemRedColor : (nav ? UIColor.labelColor : KKAccent);
+        c.accessoryType = (nav && !colorKey) ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+        c.accessoryView = nil;
+        (void)act;
+    }
+    if (module) {
+        BOOL on = KKOnKey(module);
+        UILabel *pill = [UILabel new];
+        pill.text = on ? @"开" : @"关";
+        pill.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        pill.textAlignment = NSTextAlignmentCenter;
+        pill.textColor = on ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
+        pill.backgroundColor = [(on ? UIColor.systemGreenColor : UIColor.systemGrayColor) colorWithAlphaComponent:0.14];
+        pill.layer.cornerRadius = 11; pill.clipsToBounds = YES;
+        pill.frame = CGRectMake(0, 0, 34, 22);
+        UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]]];
+        chev.tintColor = UIColor.tertiaryLabelColor;
+        chev.frame = CGRectMake(42, 3, 10, 16); chev.contentMode = UIViewContentModeCenter;
+        UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 54, 22)];
+        [acc addSubview:pill]; [acc addSubview:chev];
+        c.accessoryView = acc;
+    }
+    if (colorKey) {
+        UIColor *col = KKHex(KKGet(colorKey));
+        if (col) {
+            UIView *sw = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
+            sw.backgroundColor = col; sw.layer.cornerRadius = 13;
+            sw.layer.borderWidth = 1; sw.layer.borderColor = [UIColor colorWithWhite:0.5 alpha:0.3].CGColor;
+            c.accessoryView = sw;
+        } else {
+            UILabel *l = [UILabel new]; l.text = @"跟随系统"; l.textColor = UIColor.secondaryLabelColor; l.font = [UIFont systemFontOfSize:16];
+            [l sizeToFit]; c.accessoryView = l;
+        }
+    }
+    return c;
+}
+
+#pragma mark 导航
+
+- (void)push:(UIViewController *)vc title:(NSString *)t { if (t) vc.title = t; [self.navigationController pushViewController:vc animated:YES]; }
+- (void)pushPage:(Class)cls { KKPage *p = [cls new]; [self push:p title:nil]; }
+- (void)openToolbar { [self pushPage:NSClassFromString(@"KKToolbarPage")]; }
+- (void)openSwipe { [self pushPage:NSClassFromString(@"KKSwipePage")]; }
+- (void)openDock { [self pushPage:NSClassFromString(@"KKDockPage")]; }
+- (void)openColors { [self pushPage:NSClassFromString(@"KKColorsPage")]; }
+- (void)openTranslate { [self pushPage:NSClassFromString(@"KKTranslatePage")]; }
+- (void)openLayout { [self pushPage:NSClassFromString(@"KKLayoutPage")]; }
+- (void)openKeyboardOpts { [self pushPage:NSClassFromString(@"KKKeyboardOptsPage")]; }
+- (void)order:(NSString *)key long:(NSString *)lk title:(NSString *)t { KKOrderController *o = [KKOrderController new]; o.key = key; o.longKey = lk; [self push:o title:t]; }
+- (void)editToolbar { [self order:@"ToolbarItems" long:nil title:@"动作设置"]; }
+- (void)editDock { [self order:@"DockItems" long:@"DockLong" title:@"快捷方式"]; }
+- (void)editMenu { [self order:@"MenuItems" long:nil title:@"动作菜单"]; }
+- (void)editSwipe { [self push:[KKSwipeController new] title:nil]; }
+- (void)text:(NSString *)key title:(NSString *)t hint:(NSString *)h { KKTextController *c = [KKTextController new]; c.key = key; c.hint = h; [self push:c title:t]; }
+- (void)editText1 { [self text:@"Text1" title:@"自定义文本1" hint:@"点按钮或手势时插入这段文字，可以多行。"]; }
+- (void)editText2 { [self text:@"Text2" title:@"自定义文本2" hint:@"点按钮或手势时插入这段文字，可以多行。"]; }
+- (void)editText3 { [self text:@"Text3" title:@"自定义文本3" hint:@"点按钮或手势时插入这段文字，可以多行。"]; }
+- (void)editText4 { [self text:@"Text4" title:@"自定义文本4" hint:@"点按钮或手势时插入这段文字，可以多行。"]; }
+- (void)editText5 { [self text:@"Text5" title:@"自定义文本5" hint:@"点按钮或手势时插入这段文字，可以多行。"]; }
+- (void)editAIPrompt { [self text:@"AIPrompt" title:@"AI 处理提示词" hint:@"「AI 处理」把选中文字（没选就全部）连同这段提示词发给 AI，用结果替换原文。"]; }
+- (void)editAI2Prompt { [self text:@"AI2Prompt" title:@"AI 回复提示词" hint:@"「AI 回复」读取选中文字或剪贴板里对方的消息，生成回复插入输入框。"]; }
+- (void)editScript { [self text:@"Script" title:@"脚本设置" hint:@"定义 main(text)，返回的字符串替换选中文字（没选就全部）。可用变量 clipboard。"]; }
+- (void)importPreset {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"导入预设" message:@"会合并到现有按键设置里，同一方向以预设为准。" preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSArray *p in KKSwipePresets()) {
+        [a addAction:[UIAlertAction actionWithTitle:p[0] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            NSMutableDictionary *all = KKSwipeMap();
+            NSDictionary *pm = p[2];
+            for (NSString *k in pm) {
+                NSMutableDictionary *m = all[k] ?: [NSMutableDictionary dictionary];
+                [m addEntriesFromDictionary:pm[k]];
+                all[k] = m;
+            }
+            KKSet(@"SwipeMap", all);
+            [self alert:@"已导入" msg:p[1]];
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = self.view;
+    a.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+#pragma mark 颜色
+
+- (void)pickColor:(PSSpecifier *)sp {
+    NSString *key = [sp propertyForKey:@"kkColorKey"];
+    if (!key) return;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:sp.name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    [a addAction:[UIAlertAction actionWithTitle:@"选择颜色" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        self.pickingColorKey = key;
+        UIColorPickerViewController *cp = [UIColorPickerViewController new];
+        cp.supportsAlpha = YES;
+        cp.selectedColor = KKHex(KKGet(key)) ?: UIColor.whiteColor;
+        cp.title = sp.name;
+        cp.delegate = self;
+        [self presentViewController:cp animated:YES completion:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"跟随系统" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        KKSet(key, nil);
+        [[self table] reloadData];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = self.view;
+    a.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc {
+    if (self.pickingColorKey) { KKSet(self.pickingColorKey, KKHexString(vc.selectedColor)); [[self table] reloadData]; }
+}
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc {
+    if (self.pickingColorKey) KKSet(self.pickingColorKey, KKHexString(vc.selectedColor));
+    self.pickingColorKey = nil;
+    [[self table] reloadData];
+}
+
+#pragma mark 备份
+
+- (NSArray *)backupPrefixes { return [self meta][@"keys"]; }   // nil = 全部
+- (NSString *)backupName { return [self meta][@"backup"] ?: @"全部"; }
+- (void)alert:(NSString *)t msg:(NSString *)m {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:t message:m preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (NSDictionary *)currentSubset {
+    NSMutableDictionary *d = [NSMutableDictionary dictionary];
+    NSDictionary *all = KKAllStored();
+    for (NSString *k in all) if (KKKeyMatches(k, [self backupPrefixes])) d[k] = all[k];
+    return d;
+}
+- (void)autoBackup {
+    NSDateFormatter *f = [NSDateFormatter new]; f.dateFormat = @"yyyyMMdd-HHmmss";
+    NSString *dir = jbroot(@"/Library/KeyKit/Backups");
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    [KKAllStored() writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"自动备份-%@.plist", [f stringFromDate:[NSDate date]]]] atomically:YES];
+}
+- (void)exportConfig {
+    NSDictionary *d = @{@"KeyKitBackup": @1, @"scope": [self backupName], @"prefs": [self currentSubset]};
+    NSDateFormatter *f = [NSDateFormatter new]; f.dateFormat = @"yyyyMMdd";
+    NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"KeyKit-%@-%@.plist", [self backupName], [f stringFromDate:[NSDate date]]]]];
+    if (![d writeToURL:url atomically:YES]) { [self alert:@"导出失败" msg:nil]; return; }
+    UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[url] asCopy:YES];
+    self.importing = NO;
+    p.delegate = self;
+    [self presentViewController:p animated:YES completion:nil];
+}
+- (void)importConfig {
+    UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"com.apple.property-list", @"public.xml", @"public.data"] inMode:UIDocumentPickerModeImport];
+    self.importing = YES;
+    p.delegate = self;
+    [self presentViewController:p animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)c didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (!self.importing) { [self alert:@"已导出" msg:nil]; return; }
+    self.importing = NO;
+    NSURL *u = urls.firstObject;
+    BOOL acc = [u startAccessingSecurityScopedResource];
+    NSDictionary *d = [NSDictionary dictionaryWithContentsOfURL:u];
+    if (acc) [u stopAccessingSecurityScopedResource];
+    NSDictionary *prefs = [d[@"prefs"] isKindOfClass:NSDictionary.class] ? d[@"prefs"] : nil;
+    if (!prefs) { [self alert:@"导入失败" msg:@"不是 KeyKit 导出的配置文件。"]; return; }
+    [self autoBackup];
+    int n = 0;
+    for (NSString *k in prefs) if (KKKeyMatches(k, [self backupPrefixes])) { CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)prefs[k], KKDOMAIN); n++; }
+    CFPreferencesAppSynchronize(KKDOMAIN);
+    notify_post(KKNOTIFY);
+    [self reloadSpecifiers];
+    [self rebuildHeader];
+    [self alert:@"已导入" msg:[NSString stringWithFormat:@"导入了 %d 项设置，原配置已自动备份。", n]];
+}
+- (void)resetConfig {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"恢复默认设置？" message:[self backupPrefixes] ? @"只清除这个模块的设置，其他模块不受影响。" : @"清除所有模块已保存的设置。" preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        [self autoBackup];
+        for (NSString *k in KKAllStored()) if (KKKeyMatches(k, [self backupPrefixes])) CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, KKDOMAIN);
+        CFPreferencesAppSynchronize(KKDOMAIN);
+        notify_post(KKNOTIFY);
+        [self reloadSpecifiers];
+        [self rebuildHeader];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)respring {
+    pid_t pid;
+    const char *sb[] = { "sbreload", NULL };
+    if (posix_spawn(&pid, jbroot("/usr/bin/sbreload"), NULL, NULL, (char *const *)sb, NULL) != 0) {
+        const char *k[] = { "killall", "-9", "SpringBoard", NULL };
+        posix_spawn(&pid, jbroot("/usr/bin/killall"), NULL, NULL, (char *const *)k, NULL);
+    }
+}
+@end
+
+#pragma mark - 各页
+
+@interface KKRootListController : KKPage
+@end
+@implementation KKRootListController
+- (NSString *)plistName { return @"Root"; }
+- (NSDictionary *)meta {
+    NSString *ver = [NSBundle bundleForClass:self.class].infoDictionary[@"CFBundleShortVersionString"] ?: @"";
+    return @{@"title": @"KeyKit", @"badge": ver, @"status": @"count", @"sub": @"一个键盘，三重增强。", @"sym": @"keyboard.badge.ellipsis", @"c1": @"6E5BFF", @"c2": @"3F2BD9"};
+}
+@end
+
+@interface KKToolbarPage : KKPage
+@end
+@implementation KKToolbarPage
+- (NSString *)plistName { return @"Toolbar"; }
+- (NSDictionary *)meta {
+    return @{@"title": @"顶栏", @"badge": @"SquidExtender 式", @"name": @"顶栏", @"onKey": @"ToolbarEnabled", @"sub": @"键盘上方的快捷动作栏", @"sym": @"menubar.rectangle", @"c1": @"9B7BFF", @"c2": @"6E4BF0", @"test": @YES, @"backup": @"顶栏",
+             @"keys": @[@"Toolbar", @"Menu", @"Text", @"DateFormat", @"TimeFormat", @"AI", @"Translate", @"Script", @"Sound", @"ButtonAnim", @"Haptics"]};
+}
+@end
+
+@interface KKSwipePage : KKPage
+@end
+@implementation KKSwipePage
+- (NSString *)plistName { return @"Swipe"; }
+- (NSDictionary *)meta {
+    return @{@"title": @"滑键", @"badge": @"SwipeExtenderX 式", @"name": @"滑键", @"onKey": @"SwipeEnabled", @"sub": @"在按键上滑动输入符号或执行动作", @"sym": @"hand.draw.fill", @"c1": @"5AA2FF", @"c2": @"2F6BF0", @"test": @YES, @"backup": @"滑键",
+             @"keys": @[@"Swipe", @"LongPressDelay"]};
+}
+@end
+
+@interface KKDockPage : KKPage
+@end
+@implementation KKDockPage
+- (NSString *)plistName { return @"Dock"; }
+- (NSDictionary *)meta {
+    return @{@"title": @"底栏", @"badge": @"DockX 式", @"name": @"底栏", @"onKey": @"DockEnabled", @"sub": @"键盘下方的快捷方式栏", @"sym": @"dock.rectangle", @"c1": @"34C79A", @"c2": @"14A37F", @"test": @YES, @"backup": @"底栏",
+             @"keys": @[@"Dock"]};
+}
+@end
+
+@interface KKColorsPage : KKPage
+@end
+@implementation KKColorsPage
+- (NSString *)plistName { return @"Colors"; }
+- (NSDictionary *)meta {
+    return @{@"title": @"键盘配色", @"badge": @"外观", @"name": @"键盘配色", @"onKey": @"ColorsEnabled", @"sub": @"按键、背景、阴影与描边", @"sym": @"paintpalette.fill", @"c1": @"FFB340", @"c2": @"FF7A2F", @"test": @YES, @"backup": @"配色",
+             @"keys": @[@"Colors", @"CharBg", @"CharFg", @"FuncBg", @"FuncFg", @"Shadow", @"Stroke", @"KbBg", @"Tint"]};
+}
+@end
+
+@interface KKTranslatePage : KKPage
+@end
+@implementation KKTranslatePage
+- (NSString *)plistName { return @"Translate"; }
+- (NSDictionary *)meta { return @{}; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = @"翻译与 AI"; }
+@end
+
+@interface KKLayoutPage : KKPage
+@end
+@implementation KKLayoutPage
+- (NSString *)plistName { return @"Layout"; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = @"布局设置"; }
+@end
+
+@interface KKKeyboardOptsPage : KKPage
+@end
+@implementation KKKeyboardOptsPage
+- (NSString *)plistName { return @"KeyboardOpts"; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = @"键盘设置"; }
+@end

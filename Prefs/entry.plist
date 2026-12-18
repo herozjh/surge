@@ -1,0 +1,1 @@
+{ entry = { bundle = KeyKitPrefs; cell = PSLinkCell; detail = KKRootListController; isController = 1; icon = "icon.png"; label = "KeyKit 键盘增强"; }; }

@@ -1,0 +1,1477 @@
+// KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
+// iOS 15 · roothide
+#import <UIKit/UIKit.h>
+#import <JavaScriptCore/JavaScriptCore.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#import <notify.h>
+#import <roothide.h>
+#import "Shared/KKShared.h"
+
+#pragma mark - 私有类声明
+
+@interface UIKeyboardImpl : UIView
++ (instancetype)activeInstance;
++ (instancetype)sharedInstance;
+- (void)insertText:(NSString *)text;
+- (void)deleteBackward;
+- (void)dismissKeyboard;
+@end
+
+@interface UIKBTree : NSObject
+- (NSString *)name;
+- (NSString *)representedString;
+- (NSString *)displayString;
+- (CGRect)frame;
+- (NSArray *)keys;
+- (int)displayType;
+@end
+
+@interface UIKeyboardLayout : UIView
+@end
+@interface UIKeyboardLayoutStar : UIKeyboardLayout
+- (UIKBTree *)keyHitTest:(CGPoint)p;
+- (UIKBTree *)keyplane;
+@end
+
+@interface UIKeyboardDockView : UIView
+@end
+
+@interface UIKBTextStyle : NSObject
+@property (nonatomic, retain) NSString *textColor;
+@property (nonatomic) double textOpacity;
+@end
+@interface UIKBGradient : NSObject
++ (id)gradientWithFlatColor:(NSString *)c;
+@end
+@interface UIKBShadowEffect : NSObject
++ (id)effectWithColor:(NSString *)c offset:(CGSize)o insets:(UIEdgeInsets)i weight:(double)w;
+@end
+@interface UIKBEdgeEffect : NSObject
++ (id)effectWithColor:(NSString *)c edges:(unsigned long long)e inset:(double)i weight:(double)w;
+@end
+@interface UIKBRenderGeometry : NSObject
+@property (nonatomic) double roundRectRadius;
+@end
+@interface UIKBRenderTraits : NSObject
+@property (nonatomic, retain) UIKBGradient *backgroundGradient;
+@property (nonatomic, retain) UIKBGradient *layeredBackgroundGradient;
+@property (nonatomic, retain) UIKBTextStyle *symbolStyle;
+@property (nonatomic, retain) UIKBTextStyle *fallbackSymbolStyle;
+@property (nonatomic, retain) NSArray *secondarySymbolStyles;
+@property (nonatomic, retain) NSString *hashString;
+@property (nonatomic, readonly) NSArray *renderEffects;
+- (id)geometry;
+- (void)removeAllRenderEffects;
+- (void)addRenderEffect:(id)e;
+@end
+@interface UIKBRenderConfig : NSObject
+@property (nonatomic) BOOL lightKeyboard;
+@end
+@interface UIKBRenderFactory : NSObject
+- (UIKBRenderConfig *)renderConfig;
+@end
+@interface UIKeyboardCache : NSObject
++ (instancetype)sharedInstance;
+- (void)purge;
+@end
+@interface UIKBInputBackdropView : UIView
+@end
+
+@interface TIPreferencesController : NSObject
++ (instancetype)sharedPreferencesController;
+- (id)valueForPreferenceKey:(NSString *)k;
+- (void)setValue:(id)v forPreferenceKey:(NSString *)k;
+@end
+
+@interface UIInputSwitcherView : UIView
++ (instancetype)sharedInstance;
+- (void)selectNextInputMode;
+- (void)selectPreviousInputMode;
+@end
+
+#pragma mark - 设置
+
+static NSDictionary *gPrefs;
+static BOOL gSB;
+static BOOL gToolbarHidden;   // 用户临时隐藏工具栏
+static int gDbgAcc, gDbgTouch, gDbgDock, gDbgStar;   // 调试计数
+
+static NSString *KKPrefsFile(void) { return jbroot(@"/Library/KeyKit/prefs.plist"); }
+
+static NSDictionary *KKReadCFPrefs(void) {
+    CFPreferencesAppSynchronize(KKDOMAIN);
+    CFArrayRef keys = CFPreferencesCopyKeyList(KKDOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (!keys) return @{};
+    CFDictionaryRef d = CFPreferencesCopyMultiple(keys, KKDOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    CFRelease(keys);
+    return d ? CFBridgingRelease(d) : @{};
+}
+
+static void KKLoadPrefs(void) {
+    NSDictionary *d = nil;
+    if (gSB) {
+        d = KKReadCFPrefs();
+        // SpringBoard 把设置镜像成文件，沙盒里的 App 读这个文件
+        if (d.count) [d writeToFile:KKPrefsFile() atomically:YES];
+    } else {
+        d = [NSDictionary dictionaryWithContentsOfFile:KKPrefsFile()];
+        if (!d.count) d = KKReadCFPrefs();
+    }
+    NSMutableDictionary *m = [KKDefaults() mutableCopy];
+    [m addEntriesFromDictionary:d ?: @{}];
+    gPrefs = m;
+    NSMutableString *sig = [NSMutableString string];
+    for (NSString *k in @[@"Enabled", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
+                          @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD"])
+        [sig appendFormat:@"%@;", m[k] ?: @""];
+    gLookSig = [NSString stringWithFormat:@"kk%lx", (unsigned long)sig.hash];
+}
+
+static id KKP(NSString *k) { if (!gPrefs) KKLoadPrefs(); return gPrefs[k]; }
+static BOOL KKB(NSString *k) { return [KKP(k) boolValue]; }
+static double KKD(NSString *k) { return [KKP(k) doubleValue]; }
+static NSString *KKS(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSString.class] ? v : @""; }
+static NSArray *KKA(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSArray.class] ? v : @[]; }
+static BOOL KKOn(void) { return KKB(@"Enabled"); }
+
+#pragma mark - 小工具
+
+static void KKHaptic(void) {
+    if (!KKB(@"Haptics")) return;
+    static UIImpactFeedbackGenerator *g;
+    if (!g) g = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [g impactOccurred];
+}
+
+static NSInteger gPrefsGen;   // 设置变化计数，用于缓存失效
+static UIImage *KKSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
+    static NSCache *c; if (!c) c = [NSCache new];
+    NSString *k = [NSString stringWithFormat:@"%@|%.1f|%ld", name, size, (long)w];
+    UIImage *img = [c objectForKey:k];
+    if (!img) {
+        img = [UIImage systemImageNamed:name withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:size weight:w]];
+        if (img) [c setObject:img forKey:k];
+    }
+    return img;
+}
+static UIColor *KKHexColor(NSString *h) {
+    if (![h isKindOfClass:NSString.class] || !h.length) return nil;
+    NSString *x = [h stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"# "]];
+    unsigned long long v = 0;
+    if (![[NSScanner scannerWithString:x] scanHexLongLong:&v]) return nil;
+    if (x.length == 6) v = (v << 8) | 0xFF;
+    else if (x.length != 8) return nil;
+    return [UIColor colorWithRed:((v >> 24) & 255) / 255.0 green:((v >> 16) & 255) / 255.0 blue:((v >> 8) & 255) / 255.0 alpha:(v & 255) / 255.0];
+}
+// 键盘渲染用的颜色字符串（与 UIKit 自己的 styleString 格式一致）
+static NSString *KKKBColorString(NSString *hex) {
+    UIColor *c = KKHexColor(hex);
+    if (!c) return nil;
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    return [NSString stringWithFormat:@"rgba(%d,%d,%d,%f)", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255), a];
+}
+static NSString *gLookSig = @"";   // 外观设置指纹，用于让键盘缓存失效
+
+static __weak id gCapturedFR;
+@interface UIResponder (KeyKit)
+- (void)kk_captureFirstResponder:(id)sender;
+@end
+@implementation UIResponder (KeyKit)
+- (void)kk_captureFirstResponder:(id)sender { gCapturedFR = self; }
+@end
+
+static UIResponder *KKFirstResponder(void) {
+    gCapturedFR = nil;
+    [[UIApplication sharedApplication] sendAction:@selector(kk_captureFirstResponder:) to:nil from:nil forEvent:nil];
+    return gCapturedFR;
+}
+
+static id<UITextInput> KKTextInput(void) {
+    UIResponder *r = KKFirstResponder();
+    if (r && [r conformsToProtocol:@protocol(UITextInput)]) return (id<UITextInput>)r;
+    return nil;
+}
+
+static UIWindow *KKWindow(void) {
+    UIResponder *r = KKFirstResponder();
+    if ([r isKindOfClass:UIView.class] && ((UIView *)r).window) return ((UIView *)r).window;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)s).windows) if (w.isKeyWindow) return w;
+    }
+    return nil;
+}
+
+static UIViewController *KKTopVC(void) {
+    UIResponder *r = KKFirstResponder();
+    UIWindow *w = nil;
+    if ([r isKindOfClass:UIView.class]) w = ((UIView *)r).window;
+    // 键盘窗口不能弹控制器，找 App 自己的窗口
+    if (!w || [NSStringFromClass(w.class) containsString:@"Keyboard"] || [NSStringFromClass(w.class) containsString:@"TextEffects"]) {
+        w = nil;
+        for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+            if (![s isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *x in ((UIWindowScene *)s).windows) {
+                NSString *cn = NSStringFromClass(x.class);
+                if ([cn containsString:@"Keyboard"] || [cn containsString:@"TextEffects"]) continue;
+                if (x.isKeyWindow || !w) w = x;
+            }
+        }
+    }
+    UIViewController *vc = w.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    return vc;
+}
+
+static void KKToast(NSString *msg) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindow *w = KKWindow();
+        if (!w) return;
+        UILabel *l = [UILabel new];
+        l.text = [NSString stringWithFormat:@"  %@  ", msg];
+        l.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        l.textColor = UIColor.whiteColor;
+        l.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
+        l.numberOfLines = 3;
+        l.textAlignment = NSTextAlignmentCenter;
+        l.layer.cornerRadius = 10;
+        l.clipsToBounds = YES;
+        CGSize s = [l sizeThatFits:CGSizeMake(w.bounds.size.width - 60, 200)];
+        l.frame = CGRectMake((w.bounds.size.width - s.width - 16) / 2, w.safeAreaInsets.top + 60, s.width + 16, s.height + 14);
+        l.alpha = 0;
+        [w addSubview:l];
+        [UIView animateWithDuration:0.2 animations:^{ l.alpha = 1; }];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [UIView animateWithDuration:0.25 animations:^{ l.alpha = 0; } completion:^(BOOL f) { [l removeFromSuperview]; }];
+        });
+    });
+}
+
+#pragma mark - 文本操作
+
+static UITextRange *KKSel(id<UITextInput> ti) { return ti.selectedTextRange; }
+static UITextRange *KKAllRange(id<UITextInput> ti) {
+    return [ti textRangeFromPosition:ti.beginningOfDocument toPosition:ti.endOfDocument];
+}
+static NSString *KKText(id<UITextInput> ti, UITextRange *r) { return r ? ([ti textInRange:r] ?: @"") : @""; }
+static NSString *KKSelectedText(id<UITextInput> ti) { UITextRange *r = KKSel(ti); return (r && !r.isEmpty) ? KKText(ti, r) : @""; }
+static NSString *KKAllText(id<UITextInput> ti) { return KKText(ti, KKAllRange(ti)); }
+
+static void KKSetSel(id<UITextInput> ti, UITextPosition *a, UITextPosition *b) {
+    if (!a || !b) return;
+    UITextRange *r = [ti textRangeFromPosition:a toPosition:b];
+    if (r) ti.selectedTextRange = r;
+}
+static void KKCaret(id<UITextInput> ti, UITextPosition *p) { KKSetSel(ti, p, p); }
+
+static void KKInsert(NSString *s) {
+    if (!s.length) return;
+    UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
+    if (impl && [impl respondsToSelector:@selector(insertText:)]) { [impl insertText:s]; return; }
+    id<UITextInput> ti = KKTextInput();
+    if (ti) [ti insertText:s];
+}
+
+static void KKReplace(id<UITextInput> ti, UITextRange *r, NSString *s) {
+    if (!ti || !r) return;
+    [ti replaceRange:r withText:s ?: @""];
+}
+
+static BOOL KKSend(SEL sel) {
+    return [[UIApplication sharedApplication] sendAction:sel to:nil from:nil forEvent:nil];
+}
+
+// 选中文字（没选就全部）替换为 f(text)
+static void KKTransform(NSString *(^f)(NSString *)) {
+    id<UITextInput> ti = KKTextInput();
+    if (!ti) return;
+    UITextRange *r = KKSel(ti);
+    if (!r || r.isEmpty) r = KKAllRange(ti);
+    NSString *t = KKText(ti, r);
+    if (!t.length) return;
+    NSString *o = f(t);
+    if (o && ![o isEqualToString:t]) KKReplace(ti, r, o);
+}
+
+static UITextRange *KKTargetRange(id<UITextInput> ti) {
+    UITextRange *r = KKSel(ti);
+    return (!r || r.isEmpty) ? KKAllRange(ti) : r;
+}
+
+static void KKMove(UITextLayoutDirection dir, BOOL extend) {
+    id<UITextInput> ti = KKTextInput();
+    UITextRange *r = KKSel(ti);
+    if (!r) return;
+    if (extend) {
+        UITextPosition *s = r.start, *e = r.end;
+        if (dir == UITextLayoutDirectionLeft) s = [ti positionFromPosition:s inDirection:dir offset:1] ?: s;
+        else e = [ti positionFromPosition:e inDirection:dir offset:1] ?: e;
+        KKSetSel(ti, s, e);
+        return;
+    }
+    UITextPosition *from = (dir == UITextLayoutDirectionLeft || dir == UITextLayoutDirectionUp) ? r.start : r.end;
+    UITextPosition *p = r.isEmpty ? [ti positionFromPosition:from inDirection:dir offset:1] : from;
+    if (p) KKCaret(ti, p);
+}
+
+static void KKSelectGranularity(UITextGranularity g) {
+    id<UITextInput> ti = KKTextInput();
+    UITextRange *r = KKSel(ti);
+    if (!r) return;
+    id<UITextInputTokenizer> tk = ti.tokenizer;
+    UITextRange *w = [tk rangeEnclosingPosition:r.start withGranularity:g inDirection:UITextStorageDirectionBackward];
+    if (!w) w = [tk rangeEnclosingPosition:r.start withGranularity:g inDirection:UITextStorageDirectionForward];
+    if (!w && g == UITextGranularityWord) {
+        // 光标在词尾 / 中文：向前取一个词
+        UITextPosition *b = [tk positionFromPosition:r.start toBoundary:UITextGranularityWord inDirection:UITextStorageDirectionBackward];
+        if (b) w = [ti textRangeFromPosition:b toPosition:r.start];
+    }
+    if (w) ti.selectedTextRange = w;
+}
+
+static UITextPosition *KKBoundary(id<UITextInput> ti, UITextPosition *p, UITextGranularity g, UITextStorageDirection d) {
+    UITextPosition *q = [ti.tokenizer positionFromPosition:p toBoundary:g inDirection:d];
+    return q ?: p;
+}
+
+static NSString *gLastCleared;
+static NSString *gLastBeforeAI;
+
+static NSString *KKCalc(NSString *src) {
+    NSString *s = [src stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([s hasSuffix:@"="]) s = [s substringToIndex:s.length - 1];
+    NSDictionary *rep = @{@"×": @"*", @"x": @"*", @"X": @"*", @"÷": @"/", @"（": @"(", @"）": @")", @"，": @"", @",": @"", @"−": @"-", @"＋": @"+", @"－": @"-"};
+    for (NSString *k in rep) s = [s stringByReplacingOccurrencesOfString:k withString:rep[k]];
+    NSCharacterSet *ok = [NSCharacterSet characterSetWithCharactersInString:@"0123456789.+-*/()% "];
+    if (!s.length || [s rangeOfCharacterFromSet:ok.invertedSet].location != NSNotFound) return nil;
+    // 百分号 → /100；整数补 .0 避免整除
+    s = [s stringByReplacingOccurrencesOfString:@"%" withString:@"/100"];
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"(?<![\\d.])(\\d+)(?![\\d.])" options:0 error:nil];
+    s = [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:@"$1.0"];
+    @try {
+        NSExpression *e = [NSExpression expressionWithFormat:s];
+        id v = [e expressionValueWithObject:nil context:nil];
+        if (![v isKindOfClass:NSNumber.class]) return nil;
+        double d = [v doubleValue];
+        if (isnan(d) || isinf(d)) return nil;
+        NSNumberFormatter *f = [NSNumberFormatter new];
+        f.numberStyle = NSNumberFormatterDecimalStyle;
+        f.usesGroupingSeparator = NO;
+        f.maximumFractionDigits = 10;
+        return [f stringFromNumber:@(d)];
+    } @catch (NSException *ex) {
+        return nil;
+    }
+}
+
+static BOOL KKHasCJK(NSString *s) {
+    return [s rangeOfString:@"\\p{Han}" options:NSRegularExpressionSearch].location != NSNotFound;
+}
+
+#pragma mark - 网络（AI / 翻译）
+
+static void KKChat(NSString *system, NSString *user, void (^done)(NSString *out, NSString *err)) {
+    NSString *key = KKS(@"AIKey");
+    if (!key.length) { done(nil, @"请先在设置里填 AI 的 API Key"); return; }
+    NSString *base = KKS(@"AIBaseURL");
+    if (!base.length) base = @"https://api.openai.com/v1";
+    while ([base hasSuffix:@"/"]) base = [base substringToIndex:base.length - 1];
+    NSString *urlS = [base hasSuffix:@"/chat/completions"] ? base : [base stringByAppendingString:@"/chat/completions"];
+    NSURL *url = [NSURL URLWithString:urlS];
+    if (!url) { done(nil, @"AI 接口地址不对"); return; }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = 60;
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [req setValue:[@"Bearer " stringByAppendingString:key] forHTTPHeaderField:@"Authorization"];
+    NSMutableArray *msgs = [NSMutableArray array];
+    if (system.length) [msgs addObject:@{@"role": @"system", @"content": system}];
+    [msgs addObject:@{@"role": @"user", @"content": user}];
+    NSString *model = KKS(@"AIModel");
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"model": model.length ? model : @"gpt-4o-mini", @"messages": msgs, @"temperature": @0.3} options:0 error:nil];
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *error) {
+        NSString *out = nil, *err = nil;
+        if (error) err = error.localizedDescription;
+        else {
+            id j = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            if ([j isKindOfClass:NSDictionary.class]) {
+                NSArray *ch = j[@"choices"];
+                if ([ch isKindOfClass:NSArray.class] && ch.count) out = ch[0][@"message"][@"content"];
+                if (![out isKindOfClass:NSString.class]) {
+                    out = nil;
+                    id e = j[@"error"];
+                    err = [e isKindOfClass:NSDictionary.class] ? e[@"message"] : ([e isKindOfClass:NSString.class] ? e : @"AI 返回为空");
+                }
+            } else err = [NSString stringWithFormat:@"AI 返回无法解析（HTTP %ld）", (long)((NSHTTPURLResponse *)resp).statusCode];
+        }
+        out = [out stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        dispatch_async(dispatch_get_main_queue(), ^{ done(out, err); });
+    }] resume];
+}
+
+static void KKGoogleTranslate(NSString *text, NSString *tl, void (^done)(NSString *, NSString *)) {
+    NSURLComponents *c = [NSURLComponents componentsWithString:@"https://translate.googleapis.com/translate_a/single"];
+    c.queryItems = @[[NSURLQueryItem queryItemWithName:@"client" value:@"gtx"], [NSURLQueryItem queryItemWithName:@"sl" value:@"auto"],
+                     [NSURLQueryItem queryItemWithName:@"tl" value:tl], [NSURLQueryItem queryItemWithName:@"dt" value:@"t"],
+                     [NSURLQueryItem queryItemWithName:@"q" value:text]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:c.URL];
+    req.timeoutInterval = 20;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *error) {
+        NSMutableString *out = [NSMutableString string];
+        NSString *err = error.localizedDescription;
+        id j = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if ([j isKindOfClass:NSArray.class] && [j count] && [j[0] isKindOfClass:NSArray.class])
+            for (id seg in j[0]) if ([seg isKindOfClass:NSArray.class] && [seg count] && [seg[0] isKindOfClass:NSString.class]) [out appendString:seg[0]];
+        if (!out.length && !err) err = @"翻译失败（Google 接口在国内可能连不上，可在设置里改用 AI 翻译）";
+        dispatch_async(dispatch_get_main_queue(), ^{ done(out.length ? out : nil, err); });
+    }] resume];
+}
+
+// 异步处理：先记下目标范围的文字，回来时在当前选区/全部替换
+static void KKAsyncReplace(NSString *busy, void (^work)(NSString *text, void (^finish)(NSString *, NSString *))) {
+    id<UITextInput> ti = KKTextInput();
+    if (!ti) return;
+    UITextRange *r = KKTargetRange(ti);
+    NSString *t = KKText(ti, r);
+    if (!t.length) { KKToast(@"没有文字"); return; }
+    KKToast(busy);
+    __weak id wti = ti;
+    work(t, ^(NSString *out, NSString *err) {
+        if (err || !out.length) { KKToast(err ?: @"没有结果"); return; }
+        id<UITextInput> cur = KKTextInput() ?: wti;
+        if (!cur) { UIPasteboard.generalPasteboard.string = out; KKToast(@"输入框已关闭，结果已复制"); return; }
+        UITextRange *rr = KKSel(cur);
+        NSString *now = (rr && !rr.isEmpty) ? KKText(cur, rr) : nil;
+        if (![now isEqualToString:t]) { rr = KKAllRange(cur); if (![KKText(cur, rr) isEqualToString:t]) rr = nil; }
+        gLastBeforeAI = t;
+        if (!rr) { [cur insertText:out]; return; }
+        KKReplace(cur, rr, out);
+    });
+}
+
+#pragma mark - 动作
+
+static void KKPresentMenu(void);
+static void KKApplyToolbarVisibility(void);
+
+static void KKPerform(NSString *aid) {
+    if (!aid.length) return;
+    KKHaptic();
+    if (KKB(@"Sound")) AudioServicesPlaySystemSound(1104);
+    id<UITextInput> ti = KKTextInput();
+    UIResponder *fr = (UIResponder *)ti ?: KKFirstResponder();
+
+    if ([aid hasPrefix:@"txt:"]) { KKInsert([aid substringFromIndex:4]); return; }
+    if ([aid hasPrefix:@"sk_"]) {
+        // 交给 ShellKit（SpringBoard 里执行）
+        NSString *n = [@"com.hark.shellkit/cmd." stringByAppendingString:[aid substringFromIndex:3]];
+        notify_post(n.UTF8String);
+        return;
+    }
+    if ([aid isEqualToString:@"selectWord"]) KKSelectGranularity(UITextGranularityWord);
+    else if ([aid isEqualToString:@"selectLine"]) KKSelectGranularity(UITextGranularityLine);
+    else if ([aid isEqualToString:@"selectSentence"]) KKSelectGranularity(UITextGranularitySentence);
+    else if ([aid isEqualToString:@"selectParagraph"]) KKSelectGranularity(UITextGranularityParagraph);
+    else if ([aid isEqualToString:@"selectAll"]) { if (!KKSend(@selector(selectAll:)) && ti) ti.selectedTextRange = KKAllRange(ti); }
+    else if ([aid isEqualToString:@"selectToStart"]) { if (ti && KKSel(ti)) KKSetSel(ti, ti.beginningOfDocument, KKSel(ti).end); }
+    else if ([aid isEqualToString:@"selectToEnd"]) { if (ti && KKSel(ti)) KKSetSel(ti, KKSel(ti).start, ti.endOfDocument); }
+    else if ([aid isEqualToString:@"extendLeft"]) KKMove(UITextLayoutDirectionLeft, YES);
+    else if ([aid isEqualToString:@"extendRight"]) KKMove(UITextLayoutDirectionRight, YES);
+
+    else if ([aid isEqualToString:@"copy"]) KKSend(@selector(copy:));
+    else if ([aid isEqualToString:@"cut"]) KKSend(@selector(cut:));
+    else if ([aid isEqualToString:@"paste"]) { if (!KKSend(@selector(paste:)) && UIPasteboard.generalPasteboard.string) KKInsert(UIPasteboard.generalPasteboard.string); }
+    else if ([aid isEqualToString:@"smartCopy"]) {
+        if (!ti) { KKSend(@selector(copy:)); return; }
+        NSString *s = KKSelectedText(ti);
+        if (!s.length) s = KKAllText(ti);
+        if (s.length) { UIPasteboard.generalPasteboard.string = s; KKToast([NSString stringWithFormat:@"已复制 %lu 字", (unsigned long)s.length]); }
+    }
+    else if ([aid isEqualToString:@"smartCut"]) {
+        if (!ti) { KKSend(@selector(cut:)); return; }
+        UITextRange *r = KKTargetRange(ti);
+        NSString *s = KKText(ti, r);
+        if (s.length) { UIPasteboard.generalPasteboard.string = s; gLastCleared = s; KKReplace(ti, r, @""); }
+    }
+    else if ([aid isEqualToString:@"selectAllPaste"]) {
+        NSString *p = UIPasteboard.generalPasteboard.string;
+        if (ti && p.length) { gLastCleared = KKAllText(ti); KKReplace(ti, KKAllRange(ti), p); }
+    }
+
+    else if ([aid isEqualToString:@"undo"]) { NSUndoManager *u = fr.undoManager; if (u.canUndo) [u undo]; else KKSend(NSSelectorFromString(@"undo:")); }
+    else if ([aid isEqualToString:@"redo"]) { NSUndoManager *u = fr.undoManager; if (u.canRedo) [u redo]; else KKSend(NSSelectorFromString(@"redo:")); }
+    else if ([aid isEqualToString:@"clearAll"]) {
+        if (!ti) return;
+        NSString *all = KKAllText(ti);
+        if (all.length) { gLastCleared = all; KKReplace(ti, KKAllRange(ti), @""); }
+    }
+    else if ([aid isEqualToString:@"restoreInput"]) {
+        NSString *s = gLastCleared ?: gLastBeforeAI;
+        if (s.length) KKInsert(s); else KKToast(@"没有可恢复的内容");
+    }
+    else if ([aid isEqualToString:@"deleteForward"]) {
+        if (!ti || !KKSel(ti)) return;
+        UITextRange *r = KKSel(ti);
+        if (r.isEmpty) { UITextPosition *e = [ti positionFromPosition:r.start offset:1]; if (!e) return; r = [ti textRangeFromPosition:r.start toPosition:e]; }
+        KKReplace(ti, r, @"");
+    }
+    else if ([aid isEqualToString:@"deleteWord"]) {
+        if (!ti || !KKSel(ti)) return;
+        UITextRange *r = KKSel(ti);
+        if (r.isEmpty) {
+            UITextPosition *b = KKBoundary(ti, r.start, UITextGranularityWord, UITextStorageDirectionBackward);
+            if ([ti comparePosition:b toPosition:r.start] == NSOrderedSame) b = [ti positionFromPosition:r.start offset:-1];
+            if (!b) return;
+            r = [ti textRangeFromPosition:b toPosition:r.start];
+        }
+        KKReplace(ti, r, @"");
+    }
+    else if ([aid isEqualToString:@"deleteToLineStart"]) {
+        if (!ti || !KKSel(ti)) return;
+        UITextPosition *c = KKSel(ti).start;
+        UITextPosition *b = KKBoundary(ti, c, UITextGranularityLine, UITextStorageDirectionBackward);
+        if ([ti comparePosition:b toPosition:c] == NSOrderedSame) b = [ti positionFromPosition:c offset:-1];
+        if (b) KKReplace(ti, [ti textRangeFromPosition:b toPosition:c], @"");
+    }
+    else if ([aid isEqualToString:@"newline"]) {
+        // 直接写进输入框，不经过键盘回车（聊天 App 里不会触发发送）
+        if (ti && KKSel(ti)) KKReplace(ti, KKSel(ti), @"\n"); else KKInsert(@"\n");
+    }
+    else if ([aid isEqualToString:@"send"]) KKInsert(@"\n");
+
+    else if ([aid isEqualToString:@"cursorLeft"]) KKMove(UITextLayoutDirectionLeft, NO);
+    else if ([aid isEqualToString:@"cursorRight"]) KKMove(UITextLayoutDirectionRight, NO);
+    else if ([aid isEqualToString:@"cursorUp"]) KKMove(UITextLayoutDirectionUp, NO);
+    else if ([aid isEqualToString:@"cursorDown"]) KKMove(UITextLayoutDirectionDown, NO);
+    else if ([aid isEqualToString:@"prevWord"]) { if (ti && KKSel(ti)) { UITextPosition *c = KKSel(ti).start; UITextPosition *p = KKBoundary(ti, c, UITextGranularityWord, UITextStorageDirectionBackward); if ([ti comparePosition:p toPosition:c] == NSOrderedSame) p = [ti positionFromPosition:c offset:-1]; if (p) KKCaret(ti, p); } }
+    else if ([aid isEqualToString:@"nextWord"]) { if (ti && KKSel(ti)) { UITextPosition *c = KKSel(ti).end; UITextPosition *p = KKBoundary(ti, c, UITextGranularityWord, UITextStorageDirectionForward); if ([ti comparePosition:p toPosition:c] == NSOrderedSame) p = [ti positionFromPosition:c offset:1]; if (p) KKCaret(ti, p); } }
+    else if ([aid isEqualToString:@"lineStart"]) { if (ti && KKSel(ti)) KKCaret(ti, KKBoundary(ti, KKSel(ti).start, UITextGranularityLine, UITextStorageDirectionBackward)); }
+    else if ([aid isEqualToString:@"lineEnd"]) { if (ti && KKSel(ti)) KKCaret(ti, KKBoundary(ti, KKSel(ti).end, UITextGranularityLine, UITextStorageDirectionForward)); }
+    else if ([aid isEqualToString:@"docStart"]) { if (ti) KKCaret(ti, ti.beginningOfDocument); }
+    else if ([aid isEqualToString:@"docEnd"]) { if (ti) KKCaret(ti, ti.endOfDocument); }
+
+    else if ([aid isEqualToString:@"uppercase"]) KKTransform(^NSString *(NSString *t) { return t.uppercaseString; });
+    else if ([aid isEqualToString:@"lowercase"]) KKTransform(^NSString *(NSString *t) { return t.lowercaseString; });
+    else if ([aid isEqualToString:@"capitalize"]) KKTransform(^NSString *(NSString *t) { return t.capitalizedString; });
+    else if ([aid isEqualToString:@"toTraditional"]) KKTransform(^NSString *(NSString *t) { return [t stringByApplyingTransform:@"Hans-Hant" reverse:NO] ?: t; });
+    else if ([aid isEqualToString:@"toSimplified"]) KKTransform(^NSString *(NSString *t) { return [t stringByApplyingTransform:@"Hant-Hans" reverse:NO] ?: t; });
+    else if ([aid isEqualToString:@"bold"]) KKSend(@selector(toggleBoldface:));
+    else if ([aid isEqualToString:@"italic"]) KKSend(@selector(toggleItalics:));
+    else if ([aid isEqualToString:@"underline"]) KKSend(@selector(toggleUnderline:));
+
+    else if ([aid isEqualToString:@"insertDate"] || [aid isEqualToString:@"insertTime"]) {
+        NSDateFormatter *f = [NSDateFormatter new];
+        NSString *fmt = KKS([aid isEqualToString:@"insertDate"] ? @"DateFormat" : @"TimeFormat");
+        f.dateFormat = fmt.length ? fmt : @"yyyy-MM-dd";
+        KKInsert([f stringFromDate:[NSDate date]]);
+    }
+    else if ([aid hasPrefix:@"text"] && aid.length == 5) {
+        NSString *s = KKS([NSString stringWithFormat:@"Text%@", [aid substringFromIndex:4]]);
+        if (s.length) KKInsert([s stringByReplacingOccurrencesOfString:@"\\n" withString:@"\n"]);
+        else KKToast(@"这条自定义文本还没设置");
+    }
+
+    else if ([aid isEqualToString:@"calculator"]) {
+        if (!ti) return;
+        UITextRange *r = KKSel(ti);
+        NSString *expr = KKSelectedText(ti);
+        if (!expr.length) {
+            // 没选中：取光标所在行
+            UITextPosition *c = r.start;
+            UITextPosition *b = KKBoundary(ti, c, UITextGranularityLine, UITextStorageDirectionBackward);
+            r = [ti textRangeFromPosition:b toPosition:c];
+            expr = KKText(ti, r);
+        }
+        NSString *res = KKCalc(expr);
+        if (!res) { KKToast(@"算不出来，选中一个算式再试"); return; }
+        NSString *e = [expr stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        KKReplace(ti, r, [NSString stringWithFormat:@"%@%@%@", e, [e hasSuffix:@"="] ? @"" : @"=", res]);
+    }
+    else if ([aid isEqualToString:@"translate"]) {
+        KKAsyncReplace(@"翻译中…", ^(NSString *text, void (^finish)(NSString *, NSString *)) {
+            NSString *tl = KKS(@"TranslateTarget");
+            if (!tl.length || [tl isEqualToString:@"auto"]) tl = KKHasCJK(text) ? @"en" : @"zh-CN";
+            NSInteger eng = [KKP(@"TranslateEngine") integerValue];
+            BOOL useAI = eng == 1 || (eng == 0 && KKS(@"AIKey").length);
+            if (useAI) {
+                NSString *sys = [NSString stringWithFormat:@"You are a translator. Translate the user's text into %@. Output only the translation.", tl];
+                KKChat(sys, text, finish);
+            } else KKGoogleTranslate(text, tl, finish);
+        });
+    }
+    else if ([aid isEqualToString:@"ai"] || [aid isEqualToString:@"ai2"]) {
+        BOOL reply = [aid isEqualToString:@"ai2"];
+        NSString *prompt = KKS(reply ? @"AI2Prompt" : @"AIPrompt");
+        if (reply) {
+            // AI 回复：用剪贴板里的消息（聊天里先复制对方的话）或选中文字
+            NSString *src = ti ? KKSelectedText(ti) : @"";
+            if (!src.length) src = UIPasteboard.generalPasteboard.string ?: @"";
+            if (!src.length) { KKToast(@"先复制对方的消息"); return; }
+            KKToast(@"AI 思考中…");
+            KKChat(prompt, src, ^(NSString *out, NSString *err) { if (out.length) KKInsert(out); else KKToast(err ?: @"没有结果"); });
+            return;
+        }
+        BOOL append = [KKP(@"AIOutput") integerValue] == 1;
+        KKAsyncReplace(@"AI 处理中…", ^(NSString *text, void (^finish)(NSString *, NSString *)) {
+            KKChat(prompt, text, ^(NSString *out, NSString *err) {
+                finish(append && out.length ? [NSString stringWithFormat:@"%@\n%@", text, out] : out, err);
+            });
+        });
+    }
+    else if ([aid isEqualToString:@"script"]) {
+        __block NSString *jsErr = nil;
+        KKTransform(^NSString *(NSString *t) {
+            JSContext *ctx = [JSContext new];
+            ctx.exceptionHandler = ^(JSContext *c, JSValue *ex) { jsErr = ex.toString; };
+            ctx[@"clipboard"] = UIPasteboard.generalPasteboard.string ?: @"";
+            [ctx evaluateScript:KKS(@"Script")];
+            JSValue *fn = ctx[@"main"];
+            if (jsErr || fn.isUndefined) { if (!jsErr) jsErr = @"脚本里没有 main(text) 函数"; return t; }
+            JSValue *v = [fn callWithArguments:@[t]];
+            if (jsErr || v.isUndefined || v.isNull) return t;
+            return v.toString;
+        });
+        if (jsErr) KKToast([@"脚本出错：" stringByAppendingString:jsErr]);
+    }
+    else if ([aid isEqualToString:@"define"]) {
+        NSString *term = ti ? KKSelectedText(ti) : @"";
+        if (!term.length && ti) { KKSelectGranularity(UITextGranularityWord); term = KKSelectedText(ti); }
+        if (!term.length) { KKToast(@"先选中一个词"); return; }
+        UIReferenceLibraryViewController *rv = [[UIReferenceLibraryViewController alloc] initWithTerm:term];
+        [KKTopVC() presentViewController:rv animated:YES completion:nil];
+    }
+    else if ([aid isEqualToString:@"menu"]) KKPresentMenu();
+
+    else if ([aid isEqualToString:@"dismiss"]) {
+        if (![fr resignFirstResponder]) { UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance]; if ([impl respondsToSelector:@selector(dismissKeyboard)]) [impl dismissKeyboard]; }
+    }
+    else if ([aid isEqualToString:@"nextKeyboard"] || [aid isEqualToString:@"prevKeyboard"]) {
+        BOOL next = [aid isEqualToString:@"nextKeyboard"];
+        UIInputSwitcherView *sw = [%c(UIInputSwitcherView) respondsToSelector:@selector(sharedInstance)] ? [%c(UIInputSwitcherView) sharedInstance] : nil;
+        SEL s = next ? @selector(selectNextInputMode) : @selector(selectPreviousInputMode);
+        if ([sw respondsToSelector:s]) ((void (*)(id, SEL))objc_msgSend)(sw, s);
+        else {
+            UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
+            SEL s2 = NSSelectorFromString(@"setInputModeToNextInPreferredList");
+            if ([impl respondsToSelector:s2]) ((void (*)(id, SEL))objc_msgSend)(impl, s2);
+        }
+    }
+    else if ([aid isEqualToString:@"dictation"]) {
+        Class dc = NSClassFromString(@"UIDictationController");
+        id c = [dc respondsToSelector:@selector(sharedInstance)] ? ((id (*)(id, SEL))objc_msgSend)(dc, @selector(sharedInstance)) : nil;
+        BOOL done = NO;
+        for (NSString *n in @[@"switchToDictationInputMode", @"startDictation", @"startDictationFromKeyboard"]) {
+            SEL s = NSSelectorFromString(n);
+            if ([c respondsToSelector:s]) { ((void (*)(id, SEL))objc_msgSend)(c, s); done = YES; break; }
+        }
+        if (!done) KKToast(@"这台设备不支持从这里开听写");
+    }
+    else if ([aid isEqualToString:@"numpad"]) {
+        if ([fr respondsToSelector:@selector(setKeyboardType:)] && [fr respondsToSelector:@selector(keyboardType)]) {
+            UIKeyboardType t = ((UIKeyboardType (*)(id, SEL))objc_msgSend)(fr, @selector(keyboardType));
+            UIKeyboardType n = (t == UIKeyboardTypeNumberPad || t == UIKeyboardTypeNumbersAndPunctuation) ? UIKeyboardTypeDefault : UIKeyboardTypeNumbersAndPunctuation;
+            ((void (*)(id, SEL, UIKeyboardType))objc_msgSend)(fr, @selector(setKeyboardType:), n);
+            [fr reloadInputViews];
+        }
+    }
+    else if ([aid isEqualToString:@"autocorrect"] || [aid isEqualToString:@"autocap"]) {
+        BOOL ac = [aid isEqualToString:@"autocorrect"];
+        NSString *k = ac ? @"KeyboardAutocorrection" : @"KeyboardAutocapitalization";
+        TIPreferencesController *pc = [%c(TIPreferencesController) sharedPreferencesController];
+        if (!pc) { KKToast(@"不支持"); return; }
+        id cur = [pc valueForPreferenceKey:k];
+        BOOL on = cur ? ![cur boolValue] : NO;
+        [pc setValue:@(on) forPreferenceKey:k];
+        KKToast([NSString stringWithFormat:@"%@已%@", ac ? @"自动纠错" : @"自动大写", on ? @"开启" : @"关闭"]);
+    }
+    else if ([aid isEqualToString:@"toggleToolbar"]) { gToolbarHidden = !gToolbarHidden; KKApplyToolbarVisibility(); }
+}
+
+static CGRect gKBFrame;   // 键盘在屏幕上的位置
+
+static UIWindow *KKTopWindow(void) {
+    UIWindow *best = nil;
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if (![sc isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)sc).windows) {
+            if (w.hidden || w.alpha < 0.01) continue;
+            if (!best || w.windowLevel >= best.windowLevel) best = w;
+        }
+    }
+    return best;
+}
+
+@interface KKMenuView : UIView
+@property (copy) NSArray *items;
+@end
+@implementation KKMenuView
+- (void)dismiss {
+    [UIView animateWithDuration:0.18 animations:^{ self.alpha = 0; } completion:^(BOOL f) { [self removeFromSuperview]; }];
+}
+- (void)pick:(UIButton *)b {
+    NSString *aid = self.items[b.tag];
+    [self dismiss];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKPerform(aid); });
+}
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
+    UIView *v = [super hitTest:p withEvent:e];
+    if (v == self) { [self dismiss]; return nil; }   // 点空白处关闭，触摸继续传下去
+    return v;
+}
+@end
+
+static void KKPresentMenu(void) {
+    UIWindow *w = KKTopWindow();
+    if (!w) return;
+    for (UIView *v in w.subviews) if ([v isKindOfClass:KKMenuView.class]) { [(KKMenuView *)v dismiss]; return; }
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSString *aid in KKA(@"MenuItems")) if (![aid isEqualToString:@"menu"] && KKActionMap()[aid]) [items addObject:aid];
+    if (!items.count) return;
+    KKMenuView *mv = [[KKMenuView alloc] initWithFrame:w.bounds];
+    mv.items = items;
+    mv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    BOOL glass = KKB(@"GlassMenu");
+    NSInteger cols = 4;
+    CGFloat W = MIN(w.bounds.size.width - 24, 420), cellH = 62;
+    NSInteger rows = (items.count + cols - 1) / cols;
+    CGFloat H = rows * cellH + 16;
+    CGFloat kbTop = CGRectIsEmpty(gKBFrame) ? w.bounds.size.height * 0.55 : [w convertRect:gKBFrame fromWindow:nil].origin.y;
+    CGFloat maxH = kbTop - w.safeAreaInsets.top - 20;
+    if (H > maxH) H = MAX(cellH + 16, maxH);
+    UIView *panel;
+    UIView *content;
+    if (glass) {
+        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
+        panel = ev; content = ev.contentView;
+    } else {
+        panel = [UIView new]; panel.backgroundColor = UIColor.secondarySystemBackgroundColor; content = panel;
+    }
+    panel.frame = CGRectMake((w.bounds.size.width - W) / 2, kbTop - H - 10, W, H);
+    panel.layer.cornerRadius = 20;
+    panel.layer.cornerCurve = kCACornerCurveContinuous;
+    panel.clipsToBounds = YES;
+    UIView *shadow = [[UIView alloc] initWithFrame:panel.frame];
+    shadow.layer.shadowColor = UIColor.blackColor.CGColor; shadow.layer.shadowOpacity = 0.18; shadow.layer.shadowRadius = 16; shadow.layer.shadowOffset = CGSizeMake(0, 6);
+    shadow.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:shadow.bounds cornerRadius:20].CGPath;
+    [mv addSubview:shadow];
+    UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectInset(panel.bounds, 8, 8)];
+    sv.contentSize = CGSizeMake(sv.bounds.size.width, rows * cellH);
+    CGFloat cw = sv.bounds.size.width / cols;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        NSArray *info = KKActionMap()[items[i]];
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        b.tag = i;
+        b.frame = CGRectMake((i % cols) * cw, (i / cols) * cellH, cw, cellH);
+        UIImageView *iv = [[UIImageView alloc] initWithImage:KKSymbol(info[2], 18, UIImageSymbolWeightRegular)];
+        iv.tintColor = UIColor.labelColor; iv.contentMode = UIViewContentModeCenter;
+        iv.frame = CGRectMake(0, 8, cw, 26); iv.userInteractionEnabled = NO;
+        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(2, 36, cw - 4, 18)];
+        l.text = info[1]; l.font = [UIFont systemFontOfSize:11]; l.textAlignment = NSTextAlignmentCenter; l.textColor = UIColor.labelColor;
+        l.adjustsFontSizeToFitWidth = YES; l.minimumScaleFactor = 0.7; l.userInteractionEnabled = NO;
+        [b addSubview:iv]; [b addSubview:l];
+        [b addTarget:mv action:@selector(pick:) forControlEvents:UIControlEventTouchUpInside];
+        [sv addSubview:b];
+    }
+    [content addSubview:sv];
+    [mv addSubview:panel];
+    mv.alpha = 0;
+    panel.transform = CGAffineTransformMakeScale(0.94, 0.94);
+    [w addSubview:mv];
+    [UIView animateWithDuration:0.22 delay:0 usingSpringWithDamping:0.8 initialSpringVelocity:0.5 options:0 animations:^{ mv.alpha = 1; panel.transform = CGAffineTransformIdentity; } completion:nil];
+}
+
+#pragma mark - 按钮
+
+@interface KKButton : UIButton
+@property (copy) NSString *actionID;
+@property BOOL isDock;
+@end
+@implementation KKButton
+@end
+
+@interface KKTarget : NSObject
++ (instancetype)shared;
+- (void)tap:(KKButton *)b;
+- (void)hold:(UILongPressGestureRecognizer *)g;
+@end
+@implementation KKTarget
++ (instancetype)shared { static KKTarget *t; static dispatch_once_t o; dispatch_once(&o, ^{ t = [KKTarget new]; }); return t; }
+- (void)tap:(KKButton *)b {
+    if (KKB(@"ButtonAnim")) {
+        b.transform = CGAffineTransformMakeScale(0.86, 0.86);
+        [UIView animateWithDuration:0.28 delay:0 usingSpringWithDamping:0.45 initialSpringVelocity:0.8 options:UIViewAnimationOptionAllowUserInteraction animations:^{ b.transform = CGAffineTransformIdentity; } completion:nil];
+    }
+    KKPerform(b.actionID);
+}
+// 长按按钮：光标类动作连续执行
+- (void)hold:(UILongPressGestureRecognizer *)g {
+    static NSTimer *timer;
+    KKButton *b = (KKButton *)g.view;
+    if (g.state == UIGestureRecognizerStateBegan && b.isDock) {
+        NSDictionary *lp = KKP(@"DockLong");
+        NSString *la = [lp isKindOfClass:NSDictionary.class] ? lp[b.actionID] : nil;
+        if (la.length) { KKPerform(la); return; }
+    }
+    if (g.state == UIGestureRecognizerStateBegan) {
+        NSSet *rep = [NSSet setWithArray:@[@"cursorLeft", @"cursorRight", @"cursorUp", @"cursorDown", @"prevWord", @"nextWord", @"deleteForward", @"deleteWord", @"extendLeft", @"extendRight", @"undo", @"redo"]];
+        if (![rep containsObject:b.actionID]) { KKPerform(@"menu"); return; }
+        NSString *aid = b.actionID;
+        [timer invalidate];
+        timer = [NSTimer scheduledTimerWithTimeInterval:0.08 repeats:YES block:^(NSTimer *t) { KKPerform(aid); }];
+    } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled || g.state == UIGestureRecognizerStateFailed) {
+        [timer invalidate]; timer = nil;
+    }
+}
+@end
+
+static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
+    NSArray *info = KKActionMap()[aid];
+    KKButton *b = [KKButton buttonWithType:UIButtonTypeSystem];
+    b.actionID = aid;
+    UIImage *img = KKSymbol(info[2], label ? 12 : 15, UIImageSymbolWeightRegular);
+    if (img) [b setImage:img forState:UIControlStateNormal];
+    if (label || !img) {
+        [b setTitle:info[1] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+        if (img) { b.imageEdgeInsets = UIEdgeInsetsMake(0, -3, 0, 3); b.titleEdgeInsets = UIEdgeInsetsMake(0, 3, 0, -3); }
+    }
+    b.tintColor = UIColor.labelColor;
+    if (pill) {
+        b.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+            return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:1 alpha:0.16] : [UIColor colorWithWhite:1 alpha:0.9];
+        }];
+        b.layer.cornerRadius = KKB(@"KeyRound") ? 9 : 6;
+        if (KKB(@"TextureKeys")) { b.layer.borderWidth = 0.5; b.layer.borderColor = [UIColor colorWithWhite:0.5 alpha:0.35].CGColor; }
+        b.layer.shadowColor = UIColor.blackColor.CGColor;
+        b.layer.shadowOpacity = KKB(@"TextureKeys") ? 0.28 : 0.18;
+        b.layer.shadowOffset = CGSizeMake(0, 1);
+        b.layer.shadowRadius = 0;
+    }
+    b.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 10);
+    [b addTarget:[KKTarget shared] action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:[KKTarget shared] action:@selector(hold:)];
+    lp.minimumPressDuration = 0.4;
+    [b addGestureRecognizer:lp];
+    CGSize s = [b sizeThatFits:CGSizeMake(300, h)];
+    b.frame = CGRectMake(0, 0, MAX(s.width, label ? 44 : 40), h);
+    return b;
+}
+
+#pragma mark - 工具栏（键盘上方）
+
+@interface KKToolbar : UIInputView
+@property BOOL glass;
+@property (strong) UIVisualEffectView *panel;
+@property (strong) NSMutableArray<UIScrollView *> *rows;
+@property (copy) NSString *sig;
+- (void)rebuild;
+@end
+
+static NSHashTable *gToolbars;
+
+static CGFloat KKRowH(void) { return 40; }
+static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
+
+@implementation KKToolbar
+- (instancetype)init {
+    CGFloat h = KKRowH() * KKRowCount() + 4;
+    BOOL glass = KKB(@"Glass");
+    self = [super initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, h) inputViewStyle:glass ? UIInputViewStyleDefault : UIInputViewStyleKeyboard];
+    if (self) {
+        self.glass = glass;
+        if (glass) {
+            // 玻璃质感：自己画一块圆角毛玻璃，和键盘面板风格一致
+            self.backgroundColor = UIColor.clearColor;
+            self.panel = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
+            self.panel.layer.cornerRadius = 16;
+            self.panel.layer.cornerCurve = kCACornerCurveContinuous;
+            self.panel.clipsToBounds = YES;
+            self.panel.userInteractionEnabled = NO;
+            [self addSubview:self.panel];
+        }
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        self.allowsSelfSizing = YES;
+        self.rows = [NSMutableArray array];
+        [self rebuild];
+        if (!gToolbars) gToolbars = [NSHashTable weakObjectsHashTable];
+        [gToolbars addObject:self];
+    }
+    return self;
+}
+- (CGSize)intrinsicContentSize {
+    if (gToolbarHidden) return CGSizeMake(UIViewNoIntrinsicMetric, 0);
+    return CGSizeMake(UIViewNoIntrinsicMetric, KKRowH() * KKRowCount() + 4);
+}
+- (NSString *)currentSig {
+    return [NSString stringWithFormat:@"%@|%@|%@|%@|%d", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden];
+}
+- (void)rebuild {
+    self.sig = [self currentSig];
+    for (UIView *v in self.rows) [v removeFromSuperview];
+    [self.rows removeAllObjects];
+    self.hidden = gToolbarHidden;
+    NSArray *items = [KKA(@"ToolbarItems") filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id o, NSDictionary *b) { return KKActionMap()[o] != nil; }]];
+    NSInteger n = KKRowCount();
+    BOOL label = KKB(@"ToolbarLabels");
+    BOOL pill = [KKP(@"ToolbarStyle") integerValue] == 0;
+    NSUInteger per = (items.count + n - 1) / MAX(n, 1);
+    for (NSInteger i = 0; i < n; i++) {
+        UIScrollView *sv = [UIScrollView new];
+        sv.showsHorizontalScrollIndicator = NO;
+        sv.alwaysBounceHorizontal = YES;
+        sv.delaysContentTouches = NO;
+        CGFloat x = 6;
+        NSUInteger from = i * per, to = MIN(items.count, from + per);
+        for (NSUInteger k = from; k < to; k++) {
+            KKButton *b = KKMakeButton(items[k], label, pill, KKRowH() - 8);
+            b.frame = CGRectMake(x, 4, b.frame.size.width, b.frame.size.height);
+            [sv addSubview:b];
+            x += b.frame.size.width + 6;
+        }
+        sv.contentSize = CGSizeMake(x, KKRowH());
+        [self addSubview:sv];
+        [self.rows addObject:sv];
+    }
+    [self invalidateIntrinsicContentSize];
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (![self.sig isEqualToString:[self currentSig]]) [self rebuild];
+    CGFloat w = self.bounds.size.width;
+    if (self.panel) { self.panel.frame = CGRectMake(4, 2, w - 8, self.bounds.size.height - 2); [self sendSubviewToBack:self.panel]; }
+    for (NSUInteger i = 0; i < self.rows.count; i++) {
+        UIScrollView *sv = self.rows[i];
+        sv.frame = CGRectMake(0, 2 + i * KKRowH(), w, KKRowH());
+        // 按钮不够一屏时居中
+        CGFloat cw = sv.contentSize.width;
+        sv.contentInset = cw < w ? UIEdgeInsetsMake(0, (w - cw) / 2, 0, 0) : UIEdgeInsetsZero;
+    }
+}
+@end
+
+static void KKApplyToolbarVisibility(void) {
+    for (KKToolbar *t in gToolbars.allObjects) { [t rebuild]; }
+    [KKFirstResponder() reloadInputViews];
+}
+
+static const void *kKKToolbarKey = &kKKToolbarKey;
+
+static BOOL KKToolbarWanted(UIResponder *r) {
+    if (!KKOn() || !KKB(@"ToolbarEnabled") || gSB) return NO;
+    if ([r respondsToSelector:@selector(isSecureTextEntry)] && ((BOOL (*)(id, SEL))objc_msgSend)(r, @selector(isSecureTextEntry))) return NO;
+    if (![r conformsToProtocol:@protocol(UITextInput)]) return NO;
+    return YES;
+}
+
+static UIView *KKToolbarFor(UIResponder *r) {
+    KKToolbar *t = objc_getAssociatedObject(r, kKKToolbarKey);
+    if (t && t.glass != KKB(@"Glass")) t = nil;   // 玻璃开关变了：重建
+    if (!t) { t = [KKToolbar new]; objc_setAssociatedObject(r, kKKToolbarKey, t, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    return t;
+}
+
+%group App
+
+%hook UITextField
+- (UIView *)inputAccessoryView {
+    gDbgAcc++;
+    UIView *v = %orig;
+    if (v || !KKToolbarWanted(self)) return v;
+    return KKToolbarFor(self);
+}
+%end
+
+%hook UITextView
+- (UIView *)inputAccessoryView {
+    gDbgAcc++;
+    UIView *v = %orig;
+    if (v || !KKToolbarWanted(self)) return v;
+    if (!self.isEditable) return v;
+    return KKToolbarFor(self);
+}
+%end
+
+%end
+
+// 网页输入框（Safari / 微信网页等）
+%group Web
+%hook WKContentView
+- (UIView *)inputAccessoryView {
+    UIView *v = %orig;
+    if (!KKToolbarWanted(self)) return v;
+    if (v && !KKB(@"ToolbarInWeb")) return v;
+    return KKToolbarFor(self);
+}
+%end
+%end
+
+#pragma mark - 按键滑动 / 长按
+
+@interface KKTouchInfo : NSObject
+@property CGPoint start;
+@property (copy) NSString *key;
+@property (strong) NSDictionary *map;
+@property BOOL swallowing;     // 已经开始拦截（不再转发移动）
+@property BOOL consumed;       // 已执行动作，抬手时取消原按键
+@property (strong) NSTimer *timer;
+@end
+@implementation KKTouchInfo
+@end
+
+static NSMapTable *gTouches;
+
+static NSString *KKKeyID(UIKBTree *key) {
+    if (!key) return nil;
+    NSString *name = [key respondsToSelector:@selector(name)] ? key.name : @"";
+    NSString *rep = [key respondsToSelector:@selector(representedString)] ? key.representedString : @"";
+    if ([name containsString:@"Space"] || [rep isEqualToString:@" "]) return @"space";
+    if ([name containsString:@"Delete"]) return @"delete";
+    if ([name containsString:@"Shift"]) return @"shift";
+    if ([name containsString:@"Return"] || [name containsString:@"Enter"] || [rep isEqualToString:@"\n"]) return @"return";
+    if ([name containsString:@"International"] || [name containsString:@"Globe"]) return @"globe";
+    if ([name containsString:@"Emoji"]) return @"emoji";
+    if ([name containsString:@"Dictation"]) return @"dictation";
+    if ([name containsString:@"More"] || [name containsString:@"Alternate"]) return @"more";
+    if ([rep isEqualToString:@"，"]) return @",";
+    if ([rep isEqualToString:@"。"]) return @".";
+    if (rep.length == 1) return rep.lowercaseString;
+    return nil;
+}
+
+static NSDictionary *KKMapForKey(NSString *k) {
+    if (!k) return nil;
+    NSDictionary *all = KKP(@"SwipeMap");
+    if (![all isKindOfClass:NSDictionary.class]) return nil;
+    NSDictionary *m = all[k];
+    if (![m isKindOfClass:NSDictionary.class] || !m.count) return nil;
+    return m;
+}
+
+static NSString *KKDir(CGPoint a, CGPoint b) {
+    CGFloat dx = b.x - a.x, dy = b.y - a.y;
+    CGFloat th = KKD(@"SwipeThreshold");
+    if (th < 8) th = 22;
+    if (MAX(fabs(dx), fabs(dy)) < th) return nil;
+    if (fabs(dx) > fabs(dy)) return dx > 0 ? @"right" : @"left";
+    return dy > 0 ? @"down" : @"up";
+}
+
+static BOOL KKSwipeOn(void) { return KKOn() && KKB(@"SwipeEnabled"); }
+
+// 上滑提示：在键帽右上角画小字
+static const void *kKKHintsKey = &kKKHintsKey;
+static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
+    UIView *layer = objc_getAssociatedObject(ls, kKKHintsKey);
+    if (!KKSwipeOn() || !KKB(@"SwipeHints") || ![ls respondsToSelector:@selector(keyplane)]) { [layer removeFromSuperview]; return; }
+    UIKBTree *kp = ls.keyplane;
+    NSString *kpName = [kp respondsToSelector:@selector(name)] ? kp.name : @"";
+    NSString *sig = [NSString stringWithFormat:@"%@|%@|%ld|%p", kpName, NSStringFromCGRect(ls.bounds), (long)gPrefsGen, kp];
+    if (layer && [layer.accessibilityIdentifier isEqualToString:sig] && layer.superview == ls) {
+        // 没变化：只确保在最上层，不重建（避免打字卡顿）
+        if (ls.subviews.lastObject != layer) [ls bringSubviewToFront:layer];
+        return;
+    }
+    if (!layer) {
+        layer = [UIView new];
+        layer.userInteractionEnabled = NO;
+        objc_setAssociatedObject(ls, kKKHintsKey, layer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    layer.accessibilityIdentifier = sig;
+    if (layer.superview != ls) [ls addSubview:layer];
+    layer.frame = ls.bounds;
+    [ls bringSubviewToFront:layer];
+    for (UIView *v in layer.subviews.copy) [v removeFromSuperview];
+    NSArray *keys = [kp respondsToSelector:@selector(keys)] ? kp.keys : nil;
+    UIColor *tint = [UIColor.secondaryLabelColor colorWithAlphaComponent:0.8];
+    for (UIKBTree *key in keys) {
+        NSDictionary *m = KKMapForKey(KKKeyID(key));
+        NSString *aid = m[@"up"] ?: m[@"down"] ?: m[@"left"] ?: m[@"right"];
+        if (!aid) continue;
+        CGRect f = key.frame;
+        if (CGRectIsEmpty(f)) continue;
+        UIView *hv;
+        if ([aid hasPrefix:@"txt:"]) {
+            UILabel *l = [UILabel new];
+            l.text = [aid substringFromIndex:4];
+            l.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
+            l.textColor = tint;
+            [l sizeToFit];
+            if (l.bounds.size.width > f.size.width / 2) l.bounds = CGRectMake(0, 0, f.size.width / 2, l.bounds.size.height);
+            hv = l;
+        } else {
+            NSArray *info = KKActionMap()[aid];
+            if (!info) continue;
+            UIImageView *iv = [[UIImageView alloc] initWithImage:KKSymbol(info[2], 7, UIImageSymbolWeightSemibold)];
+            iv.tintColor = tint;
+            [iv sizeToFit];
+            hv = iv;
+        }
+        hv.center = CGPointMake(CGRectGetMaxX(f) - hv.bounds.size.width / 2 - 6, CGRectGetMinY(f) + hv.bounds.size.height / 2 + 7);
+        [layer addSubview:hv];
+    }
+}
+
+%group Swipe
+
+%hook UIKeyboardLayoutStar
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    gDbgTouch++;
+    if (KKSwipeOn() && [self respondsToSelector:@selector(keyHitTest:)]) {
+        if (!gTouches) gTouches = [NSMapTable weakToStrongObjectsMapTable];
+        for (UITouch *t in touches) {
+            CGPoint p = [t locationInView:self];
+            NSString *k = KKKeyID([self keyHitTest:p]);
+            NSDictionary *m = KKMapForKey(k);
+            if (!m) continue;
+            KKTouchInfo *info = [KKTouchInfo new];
+            info.start = p; info.key = k; info.map = m;
+            NSString *longAid = m[@"long"];
+            if (longAid.length) {
+                double delay = KKD(@"LongPressDelay");
+                if (delay < 0.2) delay = 0.45;
+                __weak KKTouchInfo *wi = info;
+                __weak UIKeyboardLayoutStar *ws = self;
+                info.timer = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *tm) {
+                    KKTouchInfo *si = wi;
+                    if (!si || si.swallowing || si.consumed) return;
+                    si.consumed = YES; si.swallowing = YES;
+                    // 先取消原按键（避免长按弹出变体字母），再执行
+                    if (ws) [ws touchesCancelled:[NSSet setWithObject:t] withEvent:nil];
+                    KKPerform(longAid);
+                }];
+            }
+            [gTouches setObject:info forKey:t];
+        }
+    }
+    %orig;
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!gTouches.count) { %orig; return; }
+    NSMutableSet *pass = [NSMutableSet set];
+    for (UITouch *t in touches) {
+        KKTouchInfo *info = [gTouches objectForKey:t];
+        if (!info) { [pass addObject:t]; continue; }
+        if (info.swallowing) continue;
+        NSString *d = KKDir(info.start, [t locationInView:self]);
+        if (d && [info.map[d] length]) {
+            // 进入手势：停掉长按计时，不再把移动交给键盘（避免滑行输入 / 光标拖动）
+            info.swallowing = YES;
+            [info.timer invalidate];
+            continue;
+        }
+        if (d) [info.timer invalidate];   // 往没配置的方向滑：交给系统
+        [pass addObject:t];
+    }
+    if (pass.count == touches.count) %orig;
+    else if (pass.count) %orig(pass, event);
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!gTouches.count) { %orig; return; }
+    NSMutableSet *pass = [NSMutableSet set], *cancel = [NSMutableSet set];
+    NSMutableArray *todo = [NSMutableArray array];
+    for (UITouch *t in touches) {
+        KKTouchInfo *info = [gTouches objectForKey:t];
+        if (!info) { [pass addObject:t]; continue; }
+        [info.timer invalidate];
+        [gTouches removeObjectForKey:t];
+        if (info.consumed) continue;  // 长按已执行并取消过
+        NSString *d = KKDir(info.start, [t locationInView:self]);
+        NSString *aid = d ? info.map[d] : nil;
+        if (aid.length) { [cancel addObject:t]; [todo addObject:aid]; }
+        else [pass addObject:t];
+    }
+    if (cancel.count) [self touchesCancelled:cancel withEvent:event];
+    if (pass.count == touches.count) %orig;
+    else if (pass.count) %orig(pass, event);
+    for (NSString *aid in todo) KKPerform(aid);
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    for (UITouch *t in touches) { KKTouchInfo *i = [gTouches objectForKey:t]; [i.timer invalidate]; [gTouches removeObjectForKey:t]; }
+    %orig;
+}
+
+- (void)layoutSubviews {
+    %orig;
+    gDbgStar++;
+    KKUpdateHints(self);
+}
+
+- (void)setKeyplaneName:(NSString *)name {
+    %orig;
+    KKUpdateHints(self);
+}
+
+%end
+%end
+
+#pragma mark - 底部 Dock
+
+static const void *kKKDockKey = &kKKDockKey;
+
+static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
+    for (UIView *c in v.subviews) {
+        if (c == skip) continue;
+        if ([c isKindOfClass:UIControl.class] && c.bounds.size.width > 4) { [out addObject:c]; continue; }
+        KKCollectControls(c, skip, out);
+    }
+}
+
+@interface KKDockBox : UIScrollView
+@property (copy) NSString *sig;
+@property (strong) NSMutableArray<UIView *> *buttons;
+@end
+@implementation KKDockBox
+@end
+
+%group Dock
+%hook UIKeyboardDockView
+- (void)layoutSubviews {
+    %orig;
+    gDbgDock++;
+    KKDockBox *box = objc_getAssociatedObject(self, kKKDockKey);
+    CGFloat W = self.bounds.size.width;
+    NSMutableArray *ctls = [NSMutableArray array];
+    KKCollectControls(self, box, ctls);
+    UIView *globe = nil, *mic = nil;
+    for (UIView *c in ctls) {
+        CGRect f = [c convertRect:c.bounds toView:self];
+        if (CGRectGetMidX(f) < W / 2) globe = c; else mic = c;
+    }
+    BOOL landscape = UIScreen.mainScreen.bounds.size.width > UIScreen.mainScreen.bounds.size.height;
+    BOOL on = KKOn() && KKB(@"DockEnabled") && (!landscape || KKB(@"DockLandscape"));
+    if (!on) { box.hidden = YES; return; }
+    // 底栏模式：0 都隐藏 1 仅地球 2 仅听写 3 都保留
+    NSInteger mode = [KKP(@"DockSysMode") integerValue];
+    globe.hidden = !(mode == 1 || mode == 3);
+    mic.hidden = !(mode == 2 || mode == 3);
+    NSArray *items = [KKA(@"DockItems") filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id o, NSDictionary *bd) { return KKActionMap()[o] != nil; }]];
+    BOOL text = [KKP(@"DockStyle") integerValue] == 1;
+    NSInteger per = MIN(MAX([KKP(@"DockPerPage") integerValue], 1), 8);
+    BOOL paging = KKB(@"DockPaging");
+    NSString *sig = [NSString stringWithFormat:@"%@|%d|%ld|%d|%ld", [items componentsJoinedByString:@","], text, (long)per, paging, (long)gPrefsGen];
+    if (!box || ![box.sig isEqualToString:sig]) {
+        [box removeFromSuperview];
+        box = [KKDockBox new];
+        box.sig = sig;
+        box.buttons = [NSMutableArray array];
+        box.showsHorizontalScrollIndicator = NO;
+        box.showsVerticalScrollIndicator = NO;
+        box.delaysContentTouches = NO;
+        box.pagingEnabled = YES;
+        box.clipsToBounds = YES;
+        NSUInteger n = paging ? items.count : MIN(items.count, (NSUInteger)per);
+        for (NSUInteger i = 0; i < n; i++) {
+            KKButton *b = KKMakeButton(items[i], text, NO, 40);
+            b.isDock = YES;
+            b.tintColor = UIColor.labelColor;
+            b.contentEdgeInsets = UIEdgeInsetsZero;
+            b.imageEdgeInsets = UIEdgeInsetsZero; b.titleEdgeInsets = UIEdgeInsetsZero;
+            if (text) { [b setImage:nil forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.6; }
+            else { [b setTitle:nil forState:UIControlStateNormal]; [b setImage:KKSymbol(KKActionMap()[items[i]][2], 18, UIImageSymbolWeightRegular) forState:UIControlStateNormal]; }
+            [box addSubview:b];
+            [box.buttons addObject:b];
+        }
+        objc_setAssociatedObject(self, kKKDockKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self addSubview:box];
+    }
+    box.hidden = NO;
+    CGFloat left = 12, right = W - 12;
+    CGFloat cy = 22;
+    if (globe && !globe.hidden) { CGRect f = [globe convertRect:globe.bounds toView:self]; left = CGRectGetMaxX(f) + 4; cy = CGRectGetMidY(f); }
+    if (mic && !mic.hidden) { CGRect f = [mic convertRect:mic.bounds toView:self]; right = CGRectGetMinX(f) - 4; cy = CGRectGetMidY(f); }
+    if (globe && cy == 22) cy = CGRectGetMidY([globe convertRect:globe.bounds toView:self]);
+    CGFloat avail = MAX(0, right - left);
+    NSUInteger n = box.buttons.count;
+    NSUInteger slots = MIN((NSUInteger)per, MAX(n, (NSUInteger)1));
+    CGFloat bw = avail / slots;
+    CGFloat h = 40;
+    box.frame = CGRectMake(left, cy - h / 2, avail, h);
+    for (NSUInteger i = 0; i < n; i++) box.buttons[i].frame = CGRectMake(i * bw, 0, bw, h);
+    // 分页：每页 per 个，左右滑动翻页
+    NSUInteger pages = (n + slots - 1) / slots;
+    box.contentSize = CGSizeMake(MAX(pages, (NSUInteger)1) * avail, h);
+    box.scrollEnabled = pages > 1;
+    [self bringSubviewToFront:box];
+}
+%end
+%end
+
+#pragma mark - 外观（玻璃 / 配色 / 圆角）
+
+static BOOL KKIsFuncKey(UIKBTree *key, UIKBTree *kp) {
+    NSString *k = KKKeyID(key);
+    if ([@[@"shift", @"delete", @"more", @"globe", @"emoji", @"dictation", @"return"] containsObject:k ?: @""]) return YES;
+    if ([k isEqualToString:@"space"]) {
+        NSString *n = [kp respondsToSelector:@selector(name)] ? kp.name : @"";
+        for (NSString *z in @[@"Pinyin", @"Chinese", @"Zhuyin", @"Cangjie", @"Stroke", @"Wubi", @"Shuangpin"]) if ([n rangeOfString:z options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+        return NO;
+    }
+    if (!k) {
+        NSString *name = [key respondsToSelector:@selector(name)] ? key.name : @"";
+        if ([name containsString:@"Key"] || [name containsString:@"Dismiss"]) return YES;
+    }
+    return NO;
+}
+
+static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
+    if (!t || !KKOn()) return;
+    BOOL colors = KKB(@"ColorsEnabled"), texture = KKB(@"TextureKeys");
+    if (!colors && !texture) return;
+    BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
+    NSString *LD = light ? @"L" : @"D";
+    BOOL func = KKIsFuncKey(key, kp);
+    @try {
+        if (colors) {
+            NSString *bg = KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", func ? @"Func" : @"Char", LD]));
+            NSString *fg = KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD]));
+            if (bg) {
+                UIKBGradient *g = [%c(UIKBGradient) gradientWithFlatColor:bg];
+                if (g) { t.backgroundGradient = g; if (t.layeredBackgroundGradient) t.layeredBackgroundGradient = g; }
+            }
+            if (fg) {
+                t.symbolStyle.textColor = fg; t.symbolStyle.textOpacity = 1;
+                t.fallbackSymbolStyle.textColor = fg;
+                for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = fg;
+            }
+        }
+        // 阴影：0 跟随系统 1 关闭 2 自定义；质感按键默认加一点描边和阴影
+        NSInteger sm = colors ? [KKP(@"ShadowMode") integerValue] : 0;
+        double sw = colors ? KKD(@"StrokeW") : 0;
+        if (texture && sw <= 0) sw = 0.5;
+        if (sm != 0 || sw > 0 || texture) {
+            NSMutableArray *keep = [NSMutableArray array];
+            for (id e in t.renderEffects ?: @[]) {
+                BOOL isShadow = [e isKindOfClass:%c(UIKBShadowEffect)];
+                BOOL isEdge = [e isKindOfClass:%c(UIKBEdgeEffect)];
+                if (isShadow && sm != 0) continue;
+                if (isEdge && sw > 0) continue;
+                [keep addObject:e];
+            }
+            [t removeAllRenderEffects];
+            for (id e in keep) [t addRenderEffect:e];
+            if (sm == 2) {
+                NSString *sc = KKKBColorString(KKS([@"ShadowCol" stringByAppendingString:LD])) ?: (light ? @"rgba(142,142,147,1.000000)" : @"rgba(0,0,0,0.600000)");
+                double h = KKD(@"ShadowH");
+                if (h > 0) { id se = [%c(UIKBShadowEffect) effectWithColor:sc offset:CGSizeMake(0, h) insets:UIEdgeInsetsZero weight:1]; if (se) [t addRenderEffect:se]; }
+            }
+            if (sw > 0) {
+                NSString *ec = KKKBColorString(KKS([@"StrokeCol" stringByAppendingString:LD])) ?: (light ? @"rgba(142,142,147,0.450000)" : @"rgba(255,255,255,0.250000)");
+                id ee = [%c(UIKBEdgeEffect) effectWithColor:ec edges:15 inset:0 weight:sw];
+                if (ee) [t addRenderEffect:ee];
+            }
+        }
+        // 键盘缓存按 hashString 存图：带上外观指纹，改设置后不会拿到旧图
+        if ([t respondsToSelector:@selector(hashString)]) t.hashString = [NSString stringWithFormat:@"%@|%@", t.hashString ?: @"", gLookSig];
+    } @catch (NSException *e) {}
+}
+
+%group Look
+%hook UIKBRenderFactory
+- (id)traitsForKey:(id)key onKeyplane:(id)kp {
+    id t = %orig;
+    KKApplyKeyTraits((UIKBRenderFactory *)self, t, key, kp);
+    return t;
+}
+- (double)keyCornerRadius {
+    double r = %orig;
+    if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
+    return r;
+}
+%end
+
+// 键盘背景：玻璃质感 = 圆角半透明面板；配色里设了键盘底色 = 纯色背景
+static const void *kKKPanelKey = &kKKPanelKey;
+%hook UIKBInputBackdropView
+- (void)layoutSubviews {
+    %orig;
+    UIView *panel = objc_getAssociatedObject(self, kKKPanelKey);
+    BOOL glass = KKOn() && KKB(@"Glass");
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    NSString *bgHex = (KKOn() && KKB(@"ColorsEnabled")) ? KKS(dark ? @"KbBgD" : @"KbBgL") : @"";
+    UIColor *bg = KKHexColor(bgHex);
+    if (!glass && !bg) {
+        if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(self, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in self.subviews) v.alpha = 1; }
+        return;
+    }
+    if (!panel) {
+        panel = [UIView new];
+        panel.userInteractionEnabled = NO;
+        panel.clipsToBounds = YES;
+        panel.layer.cornerCurve = kCACornerCurveContinuous;
+        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
+        ev.tag = 1; ev.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [panel addSubview:ev];
+        UIView *tint = [UIView new];
+        tint.tag = 2; tint.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [panel addSubview:tint];
+        objc_setAssociatedObject(self, kKKPanelKey, panel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (panel.superview != self) [self addSubview:panel];
+    for (UIView *v in self.subviews) if (v != panel) v.alpha = 0;   // 藏起系统背景
+    [self bringSubviewToFront:panel];
+    CGRect b = self.bounds;
+    panel.frame = glass ? CGRectInset(b, 4, 3) : b;
+    panel.layer.cornerRadius = glass ? 18 : 0;
+    UIView *ev = [panel viewWithTag:1], *tint = [panel viewWithTag:2];
+    ev.hidden = !glass;
+    ev.frame = panel.bounds; tint.frame = panel.bounds;
+    if (glass) {
+        CGFloat strength = KKD(dark ? @"TintD" : @"TintL");
+        if (strength <= 0 || strength > 1) strength = dark ? 0.45 : 0.5;
+        tint.backgroundColor = bg ? [bg colorWithAlphaComponent:CGColorGetAlpha(bg.CGColor) * strength] : UIColor.clearColor;
+    } else {
+        tint.backgroundColor = bg;
+    }
+}
+%end
+%end
+
+#pragma mark - 初始化
+
+static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef ui) {
+    NSString *oldLook = gLookSig;
+    KKLoadPrefs();
+    gPrefsGen++;
+    if (![oldLook isEqualToString:gLookSig]) dispatch_async(dispatch_get_main_queue(), ^{ @try { [[%c(UIKeyboardCache) sharedInstance] purge]; } @catch (NSException *e) {} });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (KKToolbar *t in gToolbars.allObjects) [t setNeedsLayout];
+    });
+}
+
+%ctor {
+    @autoreleasepool {
+        NSString *bid = NSBundle.mainBundle.bundleIdentifier ?: @"";
+        gSB = [bid isEqualToString:@"com.apple.springboard"];
+        KKLoadPrefs();
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, KKPrefsChanged, CFSTR(KKNOTIFY), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+        %init(App);
+        %init(Swipe);
+        %init(Dock);
+        %init(Look);
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+        }];
+        Class wk = objc_getClass("WKContentView");
+        if (!wk) { [[NSBundle bundleWithPath:@"/System/Library/Frameworks/WebKit.framework"] load]; wk = objc_getClass("WKContentView"); }
+        if (wk) %init(Web, WKContentView = wk);
+        // 调试：每个 App 第一次弹键盘时提示加载状态（设置里可关）
+        __block id obs = nil;
+        obs = [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            if (obs) { [[NSNotificationCenter defaultCenter] removeObserver:obs]; obs = nil; }
+            if (!KKB(@"Debug")) return;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                NSString *fr = NSStringFromClass([KKFirstResponder() class]) ?: @"无";
+                KKToast([NSString stringWithFormat:@"KeyKit 已加载 %@\n总开关%@ 输入框:%@ 栏:%d 键盘:%d%@ Dock:%d%@",
+                    bid, KKOn() ? @"开" : @"关", fr, gDbgAcc, gDbgStar, %c(UIKeyboardLayoutStar) ? @"" : @"(无类)", gDbgDock, %c(UIKeyboardDockView) ? @"" : @"(无类)"]);
+            });
+        }];
+    }
+}

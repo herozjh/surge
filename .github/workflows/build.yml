@@ -1,0 +1,58 @@
+name: Build KeyKit
+
+# macOS 构建机 + roothide Theos + iPhoneOS16.5 SDK，产出 roothide deb
+on:
+  push:
+    branches: [ keykit ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装工具
+        run: |
+          brew install --quiet ldid dpkg make xz || true
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: 安装 roothide Theos
+        run: |
+          git clone --recursive --depth 1 --shallow-submodules https://github.com/roothide/theos.git "$HOME/theos"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: 安装 iPhoneOS16.5 SDK
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          cd /tmp/sdks && git sparse-checkout set iPhoneOS16.5.sdk
+          mkdir -p "$THEOS/sdks" && mv iPhoneOS16.5.sdk "$THEOS/sdks/"
+
+      - name: 编译打包
+        run: |
+          python3 gen_root.py
+          make package FINALPACKAGE=1
+          ls -la packages
+
+      - name: 上传 deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: KeyKit-deb
+          path: packages/*.deb
+          if-no-files-found: error
+
+      - name: deb 发布到 Release（方便手机直接下载）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(grep '^Version:' control | awk '{print $2}')
+          gh release delete "keykit-v$V" -y --cleanup-tag -R "${{ github.repository }}" 2>/dev/null || true
+          gh release create "keykit-v$V" packages/*.deb -R "${{ github.repository }}" --target "${{ github.sha }}" -t "KeyKit $V" -n "roothide · iOS 15" --prerelease
