@@ -166,7 +166,8 @@ static inline NSDictionary *KKDefaults(void) {
             // 工具栏（SquidExtender）
             @"ToolbarEnabled": @YES,
             @"ToolbarRows": @1,
-            @"ToolbarLabels": @YES,
+            @"ToolbarLabels": @NO,
+            @"ToolbarPos": @0,             // 0 候选栏下方（嵌进键盘） 1 键盘上方（附件栏）
             @"ToolbarInWeb": @NO,
             @"ToolbarStyle": @0,            // 0 胶囊 1 平铺
             @"ToolbarItems": @[@"selectAll", @"smartCopy", @"paste", @"smartCut", @"undo", @"redo", @"clearAll", @"restoreInput",

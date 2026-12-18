@@ -76,6 +76,11 @@
 + (instancetype)sharedInstance;
 - (void)purge;
 @end
+@interface UISystemInputAssistantViewController : UIViewController
+- (double)preferredHeightForTraitCollection:(id)tc;
+@end
+@interface TUISystemInputAssistantView : UIView
+@end
 @interface UIKBInputBackdropView : UIView
 @end
 
@@ -944,16 +949,18 @@ static void KKNoteToolbarShowing(BOOL unused) {
 - (void)rebuild;
 @end
 
+static BOOL gMakeEmbedded;   // 下一个 KKToolbar 是嵌进候选栏下方的
 static CGFloat KKRowH(void) { return [KKP(@"ToolbarStyle") integerValue] == 0 ? 50 : 40; }
 static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
 @implementation KKToolbar
 - (instancetype)init {
     CGFloat h = KKRowH() * KKRowCount() + 4;
-    BOOL glass = KKB(@"Glass");
-    self = [super initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, h) inputViewStyle:glass ? UIInputViewStyleDefault : UIInputViewStyleKeyboard];
+    BOOL glass = KKB(@"Glass") && !gMakeEmbedded;
+    self = [super initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, h) inputViewStyle:(glass || gMakeEmbedded) ? UIInputViewStyleDefault : UIInputViewStyleKeyboard];
     if (self) {
         self.glass = glass;
+        if (gMakeEmbedded) self.backgroundColor = UIColor.clearColor;
         if (glass) {
             // 玻璃质感：自己画一块圆角毛玻璃，和键盘面板风格一致
             self.backgroundColor = UIColor.clearColor;
@@ -1055,8 +1062,9 @@ static void KKApplyToolbarVisibility(void) {
 
 static const void *kKKToolbarKey = &kKKToolbarKey;
 
+static BOOL KKEmbedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static BOOL KKToolbarWanted(UIResponder *r) {
-    if (!KKOn() || !KKB(@"ToolbarEnabled") || gSB) return NO;
+    if (!r || !KKOn() || !KKB(@"ToolbarEnabled") || gSB) return NO;
     if ([r respondsToSelector:@selector(isSecureTextEntry)] && ((BOOL (*)(id, SEL))objc_msgSend)(r, @selector(isSecureTextEntry))) return NO;
     if (![r conformsToProtocol:@protocol(UITextInput)]) return NO;
     return YES;
@@ -1075,7 +1083,7 @@ static UIView *KKToolbarFor(UIResponder *r) {
 - (UIView *)inputAccessoryView {
     gDbgAcc++;
     UIView *v = %orig;
-    if (v || !KKToolbarWanted(self)) return v;
+    if (v || KKEmbedMode() || !KKToolbarWanted(self)) return v;
     return KKToolbarFor(self);
 }
 %end
@@ -1084,7 +1092,7 @@ static UIView *KKToolbarFor(UIResponder *r) {
 - (UIView *)inputAccessoryView {
     gDbgAcc++;
     UIView *v = %orig;
-    if (v || !KKToolbarWanted(self)) return v;
+    if (v || KKEmbedMode() || !KKToolbarWanted(self)) return v;
     if (!self.isEditable) return v;
     return KKToolbarFor(self);
 }
@@ -1097,9 +1105,63 @@ static UIView *KKToolbarFor(UIResponder *r) {
 %hook WKContentView
 - (UIView *)inputAccessoryView {
     UIView *v = %orig;
-    if (!KKToolbarWanted(self)) return v;
+    if (KKEmbedMode() || !KKToolbarWanted(self)) return v;
     if (v && !KKB(@"ToolbarInWeb")) return v;
     return KKToolbarFor(self);
+}
+%end
+%end
+
+
+#pragma mark - 工具栏嵌在候选栏下方
+
+// 思路：把系统候选栏（输入助理栏）加高一行，原有内容压回顶部，空出来的一行放工具栏
+static BOOL KKEmbedWanted(void) {
+    if (!KKEmbedMode() || gToolbarHidden) return NO;
+    UIResponder *r = KKFirstResponder();
+    if (!KKToolbarWanted(r)) return NO;
+    if ([r isKindOfClass:objc_getClass("WKContentView")] && !KKB(@"ToolbarInWeb")) {}
+    return YES;
+}
+static CGFloat KKEmbedH(void) { return KKRowH() * KKRowCount(); }
+static const void *kKKEmbedKey = &kKKEmbedKey;
+
+static void KKLayoutEmbedded(UIView *av) {
+    KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
+    CGFloat extra = KKEmbedWanted() ? KKEmbedH() : 0;
+    CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
+    CGFloat base = H - extra;
+    if (extra <= 0 || base < 30) { tb.hidden = YES; return; }   // 高度没加上（比如这个键盘没有候选栏）就不显示
+    if (!tb) {
+        gMakeEmbedded = YES;
+        tb = [KKToolbar new];
+        gMakeEmbedded = NO;
+        objc_setAssociatedObject(av, kKKEmbedKey, tb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (tb.superview != av) [av addSubview:tb];
+    tb.hidden = NO;
+    id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
+    for (UIView *sv in av.subviews) {
+        if (sv == tb || sv == bd) continue;
+        CGRect f = sv.frame;
+        if (CGRectGetMaxY(f) > base + 0.5) { f.size.height = MAX(0, base - f.origin.y); sv.frame = f; }
+    }
+    tb.frame = CGRectMake(0, base, W, extra);
+    [av bringSubviewToFront:tb];
+}
+
+%group Assist
+%hook UISystemInputAssistantViewController
+- (double)preferredHeightForTraitCollection:(id)tc {
+    double h = %orig;
+    if (h > 0 && KKEmbedWanted()) h += KKEmbedH();
+    return h;
+}
+%end
+%hook TUISystemInputAssistantView
+- (void)layoutSubviews {
+    %orig;
+    KKLayoutEmbedded((UIView *)self);
 }
 %end
 %end
@@ -1545,6 +1607,7 @@ static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, co
     dispatch_async(dispatch_get_main_queue(), ^{
         for (KKToolbar *t in gToolbars.allObjects) [t setNeedsLayout];
         for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+        if (KKEmbedMode()) [KKFirstResponder() reloadInputViews];   // 候选栏高度要重新算
     });
 }
 
@@ -1575,6 +1638,9 @@ static void KKReloadIfStale(void) {
         Class wk = objc_getClass("WKContentView");
         if (!wk) { [[NSBundle bundleWithPath:@"/System/Library/Frameworks/WebKit.framework"] load]; wk = objc_getClass("WKContentView"); }
         if (wk) %init(Web, WKContentView = wk);
+        Class tav = objc_getClass("TUISystemInputAssistantView");
+        if (!tav) { [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/TextInputUI.framework"] load]; tav = objc_getClass("TUISystemInputAssistantView"); }
+        if (tav && objc_getClass("UISystemInputAssistantViewController")) %init(Assist, TUISystemInputAssistantView = tav);
         // 调试：每个 App 第一次弹键盘时提示加载状态（设置里可关）
         __block id obs = nil;
         obs = [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {

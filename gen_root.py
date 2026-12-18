@@ -87,8 +87,9 @@ save('Toolbar','顶栏')
 # ---------------- 布局 ----------------
 page()
 g('顶栏布局','按钮多于一屏时左右滑动查看。')
+lst('ToolbarPos','位置',['候选栏下方','键盘上方'],[0,1],0,'rectangle.split.1x2','34C759')
 lst('ToolbarRows','行数',['1 行','2 行','3 行'],[1,2,3],1,'list.number','5E5CE6')
-sw('ToolbarLabels','显示文字',True,'textformat','AF52DE')
+sw('ToolbarLabels','显示文字',False,'textformat','AF52DE')
 lst('ToolbarStyle','样式',['按键风格','平铺'],[0,1],0,'paintbrush.fill','FF2D55')
 save('Layout','布局设置')
 
