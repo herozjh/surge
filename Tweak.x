@@ -1,4 +1,4 @@
-#define KKVERSION @"2.6.2"
+#define KKVERSION @"2.6.3"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1764,7 +1764,7 @@ static BOOL KKIsFuncKey(UIKBTree *key, UIKBTree *kp) {
 
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !KKOn()) return;
-    if (YES /* iOS 26 风格常开 */) {
+    if (!KKB(@"ColorsEnabled")) {   // 开了自定义配色就用自己的，不被 iOS 26 风格盖掉
         // iOS 26 风格：半透明按键、没有底部阴影、一圈很淡的高光边
         @try {
             BOOL light26 = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
