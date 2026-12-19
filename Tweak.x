@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.3"
+#define KKVERSION @"2.9.4"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -51,9 +51,15 @@
 @end
 @interface UIKBGradient : NSObject
 + (id)gradientWithFlatColor:(NSString *)c;
+- (CGGradientRef)CGGradient;
+- (double)opacity;
+- (void)setOpacity:(double)o;
+- (BOOL)horizontal;
+- (void)setHorizontal:(BOOL)h;
 @end
 @interface UIKBColorGradient : UIKBGradient
 + (id)gradientWithUIColor:(UIColor *)c;
+- (id)initWithUIColor:(UIColor *)c;
 @end
 @interface UIKBShadowEffect : NSObject
 + (id)effectWithColor:(NSString *)c offset:(CGSize)o insets:(UIEdgeInsets)i weight:(double)w;
@@ -2207,25 +2213,79 @@ static NSString *KKRGBAString(UIColor *c) {
     return [NSString stringWithFormat:@"rgba(%d,%d,%d,%f)", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255), a];
 }
 // 按颜色字符串缓存渐变对象：同一个颜色永远是同一个对象（键盘缓存的 key 才稳定，也不会每次重新建）。
-// 2.9.3：只用「带颜色名」的 gradientWithFlatColor:（rgba(r,g,b,a) 字符串，UIKBGetNamedColor 能解析）。
-// 2.8.0–2.9.2 用的 UIKBColorGradient 只有 UIColor、没有颜色名：长按变体弹窗走 -[UIKBGradient CGGradient] →
-// UIKBGetNamedColor(NULL) → strlen(NULL) 崩溃（用户 .ips 已证实）。名字为空 / 建不出来就返回 nil，调用方不改系统 traits
+// 2.9.4：回到 2.9.2 的 UIKBColorGradient gradientWithUIColor:（不透明预混色，实测普通按键渲染正确）。
+// 2.9.3 的 gradientWithFlatColor:@"rgba(...)" 在 iOS 15 上画成纯黑，已弃用。
+// 这种渐变没有颜色名：长按变体弹窗若拿到它的「拷贝」（-[UIKBGradient copyWithZone:] 只拷名字、丢掉 _color）
+// 就会 -[UIKBGradient CGGradient] → UIKBGetNamedColor(NULL) → strlen 崩。防护见下面 KKInstallGradientGuards + GradGuard
 static UIKBGradient *KKKeyGradient(UIColor *c) {
     if (!c) return nil;
     static NSCache *cache; static dispatch_once_t once;
     dispatch_once(&once, ^{ cache = [NSCache new]; });
-    NSString *key = KKRGBAString(KKOpaque(c));
-    if (key.length < 10 || ![key hasPrefix:@"rgba("]) return nil;
+    UIColor *oc = KKOpaque(c);
+    NSString *key = KKRGBAString(oc);
     UIKBGradient *g = [cache objectForKey:key];
     if (g) return g;
-    Class gc = objc_getClass("UIKBGradient");
-    if (!gc || ![gc respondsToSelector:@selector(gradientWithFlatColor:)]) return nil;
-    @try { g = [gc gradientWithFlatColor:key]; } @catch (NSException *e) { g = nil; }
-    if (![g isKindOfClass:gc]) return nil;
-    if (objc_getClass("UIKBColorGradient") && [g isKindOfClass:objc_getClass("UIKBColorGradient")]) return nil;
+    Class cgClass = objc_getClass("UIKBColorGradient");
+    if (!cgClass || ![cgClass respondsToSelector:@selector(gradientWithUIColor:)]) return nil;   // 没有就不改系统 traits
+    @try { g = [cgClass gradientWithUIColor:oc]; } @catch (NSException *e) { g = nil; }
+    if (![g isKindOfClass:cgClass]) return nil;
     [cache setObject:g forKey:key];
     return g;
 }
+
+#pragma mark - 无名颜色渐变防护（长按变体崩溃的双保险）
+static Ivar gIvColor, gIvFlat, gIvName, gIvStart, gIvEnd, gIvColors;
+// 兜底用的 CGGradient：永不释放；每次返回前多 retain 一次（调用方 release 也平衡，不 release 只是计数涨，不会过度释放）
+static CGGradientRef KKFallbackCGGradient(void) {
+    static CGGradientRef g; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGFloat comps[8] = {0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0};
+        CGFloat locs[2] = {0, 1};
+        g = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
+        CGColorSpaceRelease(cs);
+    });
+    if (g) CGGradientRetain(g);
+    return g;
+}
+static id KKIvarObj(id o, Ivar iv) { return iv ? object_getIvar(o, iv) : nil; }
+// 普通 UIKBGradient：没有任何颜色名、也没有颜色数组 → 系统会拿 NULL 去 UIKBGetNamedColor，必崩
+static BOOL KKGradientNameless(id g) {
+    if (!gIvFlat && !gIvName && !gIvStart) return NO;   // 拿不到 ivar 就不判断，走系统
+    if (KKIvarObj(g, gIvFlat) || KKIvarObj(g, gIvName) || KKIvarObj(g, gIvStart) || KKIvarObj(g, gIvEnd)) return NO;
+    id cols = KKIvarObj(g, gIvColors);
+    if ([cols isKindOfClass:NSArray.class] && [cols count]) return NO;
+    return YES;
+}
+// UIKBColorGradient 自己没实现 copyWithZone:（iOS 14 / 17 头文件都只有 initWithUIColor: / CGGradient），
+// 继承来的拷贝会丢 _color；给它补一个保留 UIColor 的拷贝（+1 返回，符合 copy 语义）
+static id KKColorGradientCopy(id self, SEL _cmd, NSZone *zone) __attribute__((ns_returns_retained));
+static id KKColorGradientCopy(id self, SEL _cmd, NSZone *zone) {
+    UIColor *c = KKIvarObj(self, gIvColor);
+    UIKBColorGradient *n = [(UIKBColorGradient *)[[self class] alloc] initWithUIColor:c ?: [UIColor colorWithWhite:0.5 alpha:1]];
+    @try {
+        if ([self respondsToSelector:@selector(opacity)] && [n respondsToSelector:@selector(setOpacity:)]) [n setOpacity:[(UIKBGradient *)self opacity]];
+        if ([self respondsToSelector:@selector(horizontal)] && [n respondsToSelector:@selector(setHorizontal:)]) [n setHorizontal:[(UIKBGradient *)self horizontal]];
+    } @catch (NSException *e) {}
+    return n;
+}
+static BOOL gColorCopyAdded;
+static void KKInstallGradientGuards(void) {
+    Class base = objc_getClass("UIKBGradient"), cg = objc_getClass("UIKBColorGradient");
+    if (base) {
+        gIvFlat = class_getInstanceVariable(base, "_flatColorName");
+        gIvName = class_getInstanceVariable(base, "_gradientName");
+        gIvStart = class_getInstanceVariable(base, "_startColorName");
+        gIvEnd = class_getInstanceVariable(base, "_endColorName");
+        gIvColors = class_getInstanceVariable(base, "_colors");
+    }
+    if (cg) {
+        gIvColor = class_getInstanceVariable(cg, "_color");
+        // 只在 UIKBColorGradient 本身没实现 copyWithZone: 时补（class_addMethod 对已实现的类返回 NO，不覆盖系统实现）
+        if (gIvColor) gColorCopyAdded = class_addMethod(cg, @selector(copyWithZone:), (IMP)KKColorGradientCopy, "@@:^{_NSZone=}");
+    }
+}
+
 // 按系统声明的参数类型调用 BOOL/float/整数 设置方法（避免 ABI 不匹配传错值）。调用方已持有 gTraitLock
 static void KKSetTraitNumber(id o, SEL s, long long v) {
     if (!o || !s || ![o respondsToSelector:s]) return;
@@ -2263,14 +2323,15 @@ static void KKStripShadowOne(UIKBRenderTraits *t) {
 }
 static void KKStripShadow(UIKBRenderTraits *t) { KKStripShadowOne(t); }
 
-// 上色（2.9.3）：只改本体 traits 的底色为带颜色名的纯色渐变；分层底色 / 分层前景清空（不再走系统的半透明叠色，
-// 之前分层叠色让白键变浅灰、功能键发蓝）。变体 / 高亮变体 traits 一律不碰（长按弹窗由系统原样画）
+// 上色（2.9.4，同 2.9.2）：本体 traits 的底色、分层底色、分层前景（系统的按键面层）都换成同一个不透明颜色渐变。
+// 文字（symbolStyle）不动，保持系统黑/白字。变体 / 高亮变体 traits 一律不碰（长按弹窗由系统原样画）
 static void KKColorTraitsOne(UIKBRenderTraits *t, UIKBGradient *g) {
     if (!t || !g) return;
     t.backgroundGradient = g;
-    if ([t respondsToSelector:@selector(setLayeredBackgroundGradient:)]) t.layeredBackgroundGradient = nil;
-    if ([t respondsToSelector:@selector(setLayeredForegroundGradient:)])
-        ((void (*)(id, SEL, id))objc_msgSend)(t, @selector(setLayeredForegroundGradient:), nil);
+    if ([t respondsToSelector:@selector(setLayeredBackgroundGradient:)]) t.layeredBackgroundGradient = g;
+    if ([t respondsToSelector:@selector(layeredForegroundGradient)] && [t respondsToSelector:@selector(setLayeredForegroundGradient:)] &&
+        ((id (*)(id, SEL))objc_msgSend)(t, @selector(layeredForegroundGradient)))
+        ((void (*)(id, SEL, id))objc_msgSend)(t, @selector(setLayeredForegroundGradient:), g);
     KKSetTraitFlag(t, NSSelectorFromString(@"setForceOpacity:"), YES);
     KKSetTraitFlag(t, NSSelectorFromString(@"setControlOpacities:"), NO);
     KKSetTraitFlag(t, NSSelectorFromString(@"setBlurBlending:"), NO);
@@ -2512,6 +2573,24 @@ static void KKRedrawKeyplanes(void) {
         }
     }
 }
+
+// 双保险：无名渐变（没有颜色名的 UIKBGradient / 丢了 _color 的 UIKBColorGradient）不让系统拿 NULL 去 UIKBGetNamedColor
+%group GradGuard
+%hook UIKBGradient
+- (CGGradientRef)CGGradient {
+    if (object_getClass(self) == objc_getClass("UIKBGradient") && KKGradientNameless(self)) return KKFallbackCGGradient();
+    return %orig;
+}
+%end
+%hook UIKBColorGradient
+- (CGGradientRef)CGGradient {
+    if (gIvColor && !object_getIvar(self, gIvColor)) {
+        if (KKGradientNameless(self)) return KKFallbackCGGradient();
+    }
+    return %orig;
+}
+%end
+%end
 
 %group Look
 %hook UIKBRenderFactory
@@ -2826,6 +2905,8 @@ static void KKKeyboardDidShow(NSString *bid) {
         // SpringBoard 里（锁屏密码、Spotlight、通知回复）只要外观、滑键和底栏；顶栏 / 候选栏 / 字体这些不装
         %init(Swipe);
         %init(Dock);
+        KKInstallGradientGuards();
+        if (objc_getClass("UIKBGradient") && objc_getClass("UIKBColorGradient")) %init(GradGuard);
         %init(Look);
         KKHookFactorySubclasses();
         if (!gSB) {
