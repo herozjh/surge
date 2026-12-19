@@ -1,4 +1,4 @@
-#define KKVERSION @"2.5.1"
+#define KKVERSION @"2.5.2"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -976,7 +976,7 @@ static void KKNoteToolbarShowing(BOOL unused) {
 @end
 
 static BOOL gMakeEmbedded;
-static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-";   // 下一个 KKToolbar 是嵌进候选栏下方的
+static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";   // 下一个 KKToolbar 是嵌进候选栏下方的
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static CGFloat KKRowH(void) {
@@ -1877,6 +1877,20 @@ static const void *kKKPanelKey = &kKKPanelKey;
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         panel.layer.cornerRadius = (joined || !KKB(@"GlassTopRound")) ? 0 : 22;   // 很多 App 键盘后面是黑的，默认直角
+        // 一路往上把祖先视图的圆角去掉（有的系统容器自带圆角，角上会漏出黑底），顺便记进调试信息
+        if (!KKB(@"GlassTopRound")) {
+            NSMutableString *rd = [NSMutableString string];
+            for (UIView *a = self; a && ![a isKindOfClass:UIWindow.class]; a = a.superview) {
+                if (a.layer.cornerRadius > 0.5) { [rd appendFormat:@"%@=%.0f ", NSStringFromClass(a.class), a.layer.cornerRadius]; a.layer.cornerRadius = 0; }
+                if (a.layer.mask) { [rd appendFormat:@"%@有遮罩 ", NSStringFromClass(a.class)]; }
+            }
+            // 候选栏自己的背景也查一下
+            UIView *av = gAV;
+            for (UIView *a = av; a && ![a isKindOfClass:UIWindow.class]; a = a.superview)
+                if (a.layer.cornerRadius > 0.5) { [rd appendFormat:@"%@=%.0f ", NSStringFromClass(a.class), a.layer.cornerRadius]; a.layer.cornerRadius = 0; }
+            for (UIView *c in av.subviews) if (c.layer.cornerRadius > 0.5 && c.bounds.size.width > 200) { [rd appendFormat:@"%@=%.0f ", NSStringFromClass(c.class), c.layer.cornerRadius]; c.layer.cornerRadius = 0; }
+            if (rd.length) gDiagRound = rd;
+        }
         // 键盘背后那层宿主默认是黑的，系统某些圆角/缝隙会漏出来：直角模式下给它铺上和键盘一样的底色
         if (host && !KKB(@"GlassTopRound")) host.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
             return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.82 green:0.835 blue:0.86 alpha:1];
@@ -1982,7 +1996,7 @@ static void KKReloadIfStale(void) {
             if (!KKB(@"Debug") || gSB) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *ver = [[NSBundle bundleWithPath:@"/Library/PreferenceBundles/KeyKitPrefs.bundle"] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD]);
+                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@\n圆角: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD, gDiagRound]);
                 (void)ver;
             });
         }];
