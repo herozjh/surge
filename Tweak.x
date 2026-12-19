@@ -1,4 +1,4 @@
-#define KKVERSION @"2.8.0"
+#define KKVERSION @"2.8.1"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -157,7 +157,7 @@ static double KKD(NSString *k) { return [KKP(k) doubleValue]; }
 static NSString *KKS(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSString.class] ? v : @""; }
 static NSArray *KKA(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSArray.class] ? v : @[]; }
 static BOOL KKOn(void) { return KKB(@"Enabled"); }
-static BOOL KKTopRound(void) { return KKB(@"GlassTopRound"); }   // 键盘顶部圆角（和按键圆角分开）
+static BOOL KKTopRound(void) { return KKB(@"GlassTopRound") || YES /* iOS 26 风格常开 */; }   // 键盘顶部圆角（和按键圆角分开）
 static BOOL KKTopRound(void);
 static CGFloat KKBtnIcon(void);
 static CGFloat KKBtnH(void);
@@ -986,7 +986,7 @@ static void KKNoteToolbarShowing(BOOL unused) {
 @end
 
 static BOOL gMakeEmbedded;
-static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无", *gDiagKeyColor = @"-", *gDiagGradOK = @"-";   // 下一个 KKToolbar 是嵌进候选栏下方的
+static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";   // 下一个 KKToolbar 是嵌进候选栏下方的
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static CGFloat KKRowH(void) {
@@ -1057,7 +1057,7 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 7
         NSUInteger from = i * per, to = MIN(items.count, from + per);
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
-        if (self.embedded && KKTopRound() && KKB(@"Glass")) side = 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
+        if (self.embedded && KKTopRound() && (KKB(@"Glass") || YES /* iOS 26 风格常开 */)) side = 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
         CGFloat bh = pill ? MIN(KKBtnH(), KKRowH() - (KKSharedMode() ? 4 : 8)) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
         BOOL even = pill && !label && to > from;
@@ -1256,7 +1256,7 @@ static void KKLayoutShared(UIView *av) {
     tb.hidden = NO;
     tb.frame = CGRectMake(0, 0, W, H);
     // 顶部圆角打开时，候选栏这块跟着键盘面板一起切成同样的圆角
-    BOOL round = KKTopRound() && KKB(@"Glass") && !YES;   // iOS 26 卡片由整张面板负责圆角
+    BOOL round = KKTopRound() && KKB(@"Glass") && !YES /* iOS 26 风格常开 */;   // iOS 26 风格由整张卡片负责圆角
     av.layer.cornerRadius = round ? 22 : 0;
     av.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     av.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1769,11 +1769,10 @@ static BOOL KKIsFuncKey(UIKBTree *key, UIKBTree *kp) {
     return NO;
 }
 
-// 生成按键渐变：优先用 UIKBColorGradient(UIColor)，绕开 gradientWithFlatColor 的字符串解析
+// 生成按键渐变：优先 UIKBColorGradient(UIColor)，绕开 gradientWithFlatColor 的字符串解析（iOS15 不生效）
 static UIKBGradient *KKKeyGradient(NSString *rgbaStr) {
-    UIColor *c = KKHexColor(rgbaStr);   // 支持 #RRGGBBAA
+    UIColor *c = KKHexColor(rgbaStr);
     if (!c) {
-        // rgba(...) 字符串自行解析成 UIColor
         NSString *in = [[rgbaStr stringByReplacingOccurrencesOfString:@"rgba(" withString:@""] stringByReplacingOccurrencesOfString:@")" withString:@""];
         NSArray *pc = [in componentsSeparatedByString:@","];
         if (pc.count == 4) c = [UIColor colorWithRed:[pc[0] doubleValue]/255.0 green:[pc[1] doubleValue]/255.0 blue:[pc[2] doubleValue]/255.0 alpha:[pc[3] doubleValue]];
@@ -1786,8 +1785,7 @@ static UIKBGradient *KKKeyGradient(NSString *rgbaStr) {
     }
     return [%c(UIKBGradient) gradientWithFlatColor:rgbaStr];
 }
-
-// 递归给 traits 及其所有变体上色（iOS15 按键可能用 variantTraits 渲染）
+// 递归给 traits 及变体上色（iOS15 按键可能用 variantTraits 渲染）
 static void KKColorTraitsTree(UIKBRenderTraits *t, UIKBGradient *g, NSMutableSet *seen) {
     if (!t || [seen containsObject:t]) return;
     [seen addObject:t];
@@ -1802,24 +1800,24 @@ static void KKColorTraitsTree(UIKBRenderTraits *t, UIKBGradient *g, NSMutableSet
 
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !KKOn()) return;
-    if (YES) {   // iOS 26 按键风格常开（内置主题依赖这个风格）；悬浮卡片另由 Style26 控制
+    if (YES) {   // iOS 26 风格常开；开了自定义配色就用自己的颜色套在这个风格上
         // iOS 26 风格：半透明按键、没有底部阴影、一圈很淡的高光边
         @try {
             BOOL light26 = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
             BOOL fn = KKIsFuncKey(key, kp);
             NSString *bg = light26 ? (fn ? @"rgba(255,255,255,0.420000)" : @"rgba(255,255,255,0.780000)")
-                                   : (fn ? @"rgba(255,255,255,0.160000)" : @"rgba(255,255,255,0.260000)");
+                                   : (fn ? @"rgba(255,255,255,0.080000)" : @"rgba(255,255,255,0.170000)");
             // 内置主题：字符键 / 功能键 / 文字，浅色和深色各一套
             NSInteger th = [KKP(@"Theme") integerValue];
             static NSArray *themes; static dispatch_once_t once;
             dispatch_once(&once, ^{ themes = @[
                 @[],
-                @[@"rgba(225,250,240,0.850000)", @"rgba(160,225,200,0.550000)", @"rgba(20,80,60,1.000000)", @"rgba(90,205,165,1.000000)", @"rgba(60,150,120,1.000000)", @"rgba(200,255,235,1.000000)"],   // 薄荷
-                @[@"rgba(240,232,255,0.850000)", @"rgba(190,170,240,0.550000)", @"rgba(70,40,130,1.000000)", @"rgba(155,125,255,1.000000)", @"rgba(115,88,205,1.000000)", @"rgba(232,218,255,1.000000)"],   // 暮光
-                @[@"rgba(255,236,242,0.880000)", @"rgba(245,180,200,0.550000)", @"rgba(140,40,80,1.000000)", @"rgba(255,145,185,1.000000)", @"rgba(212,102,142,1.000000)", @"rgba(255,222,236,1.000000)"],   // 樱粉
-                @[@"rgba(230,242,255,0.880000)", @"rgba(160,200,245,0.550000)", @"rgba(20,60,120,1.000000)", @"rgba(105,172,255,1.000000)", @"rgba(72,132,212,1.000000)", @"rgba(218,236,255,1.000000)"],   // 海蓝
-                @[@"rgba(250,242,230,0.900000)", @"rgba(215,190,160,0.600000)", @"rgba(90,60,35,1.000000)", @"rgba(212,178,138,1.000000)", @"rgba(172,142,106,1.000000)", @"rgba(250,236,216,1.000000)"],   // 奶咖
-                @[@"rgba(60,60,66,0.850000)", @"rgba(30,30,34,0.700000)", @"rgba(255,255,255,1.000000)", @"rgba(72,72,78,1.000000)", @"rgba(42,42,46,1.000000)", @"rgba(255,255,255,1.000000)"]];   // 墨黑
+                @[@"rgba(225,250,240,0.850000)", @"rgba(160,225,200,0.550000)", @"rgba(20,80,60,1.000000)", @"rgba(80,200,160,0.220000)", @"rgba(80,200,160,0.120000)", @"rgba(190,255,225,1.000000)"],   // 薄荷
+                @[@"rgba(240,232,255,0.850000)", @"rgba(190,170,240,0.550000)", @"rgba(70,40,130,1.000000)", @"rgba(150,120,255,0.240000)", @"rgba(150,120,255,0.120000)", @"rgba(225,210,255,1.000000)"],   // 暮光
+                @[@"rgba(255,236,242,0.880000)", @"rgba(245,180,200,0.550000)", @"rgba(140,40,80,1.000000)", @"rgba(255,130,170,0.220000)", @"rgba(255,130,170,0.120000)", @"rgba(255,215,230,1.000000)"],   // 樱粉
+                @[@"rgba(230,242,255,0.880000)", @"rgba(160,200,245,0.550000)", @"rgba(20,60,120,1.000000)", @"rgba(80,150,255,0.220000)", @"rgba(80,150,255,0.120000)", @"rgba(205,228,255,1.000000)"],   // 海蓝
+                @[@"rgba(250,242,230,0.900000)", @"rgba(215,190,160,0.600000)", @"rgba(90,60,35,1.000000)", @"rgba(200,160,120,0.220000)", @"rgba(200,160,120,0.120000)", @"rgba(245,225,200,1.000000)"],   // 奶咖
+                @[@"rgba(60,60,66,0.850000)", @"rgba(30,30,34,0.700000)", @"rgba(255,255,255,1.000000)", @"rgba(255,255,255,0.100000)", @"rgba(255,255,255,0.050000)", @"rgba(255,255,255,1.000000)"]];   // 墨黑
             });
             if (th > 0 && th < (NSInteger)themes.count) {
                 NSArray *tc = themes[th]; NSInteger o = light26 ? 0 : 3;
@@ -1837,24 +1835,22 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                 for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = tf;
             }
             NSString *LD26 = light26 ? @"L" : @"D";
-            // 主题优先：选了内置主题(th>0)时，忽略自定义配色覆盖，保证主题色一定生效
-            NSString *cbg = (KKB(@"ColorsEnabled") && th == 0) ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", fn ? @"Func" : @"Char", LD26])) : nil;
-            NSString *cfg = (KKB(@"ColorsEnabled") && th == 0) ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", fn ? @"Func" : @"Char", LD26])) : nil;
+            NSString *cbg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", fn ? @"Func" : @"Char", LD26])) : nil;
+            NSString *cfg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", fn ? @"Func" : @"Char", LD26])) : nil;
             if (cbg) bg = cbg;
             if (cfg) { t.symbolStyle.textColor = cfg; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = cfg; for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = cfg; }
             // 按键图是画在不透明底上的：半透明色会变成黑色，这里先和键盘底色混成不透明色
             {
                 NSString *in = [[bg stringByReplacingOccurrencesOfString:@"rgba(" withString:@""] stringByReplacingOccurrencesOfString:@")" withString:@""];
                 NSArray *pc = [in componentsSeparatedByString:@","];
-                if (pc.count == 4 && [pc[3] doubleValue] < 0.999) {
-                    double a = [pc[3] doubleValue], base[3] = {light26 ? 208 : 44, light26 ? 211 : 44, light26 ? 217 : 50};
+                if (pc.count == 4) {
+                    double a = [pc[3] doubleValue], base[3] = {light26 ? 208 : 40, light26 ? 211 : 40, light26 ? 217 : 44};
                     int rgb[3];
                     for (int i = 0; i < 3; i++) rgb[i] = (int)lround([pc[i] doubleValue] * a + base[i] * (1 - a));
                     bg = [NSString stringWithFormat:@"rgba(%d,%d,%d,1.000000)", rgb[0], rgb[1], rgb[2]];
                 }
             }
             UIKBGradient *g = KKKeyGradient(bg);
-            gDiagGradOK = g ? @"有" : @"nil";
             if (g) KKColorTraitsTree(t, g, [NSMutableSet set]);
             NSMutableArray *keep = [NSMutableArray array];
             for (id e in t.renderEffects ?: @[]) if (![e isKindOfClass:%c(UIKBShadowEffect)] && ![e isKindOfClass:%c(UIKBEdgeEffect)]) [keep addObject:e];
@@ -1862,8 +1858,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             for (id e in keep) [t addRenderEffect:e];
             id ee = [%c(UIKBEdgeEffect) effectWithColor:(light26 ? @"rgba(255,255,255,0.700000)" : @"rgba(255,255,255,0.180000)") edges:15 inset:0 weight:0.5];
             if (ee) [t addRenderEffect:ee];
-            gDiagKeyColor = bg;  // 诊断：记录最终按键色
-        if ([t respondsToSelector:@selector(hashString)]) t.hashString = [NSString stringWithFormat:@"%@|%@", t.hashString ?: @"", gLookSig];
+            if ([t respondsToSelector:@selector(hashString)]) t.hashString = [NSString stringWithFormat:@"%@|%@", t.hashString ?: @"", gLookSig];
         } @catch (NSException *e) {}
         return;
     }
@@ -1877,8 +1872,8 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             NSString *bg = KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", func ? @"Func" : @"Char", LD]));
             NSString *fg = KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD]));
             if (bg) {
-                UIKBGradient *g = [%c(UIKBGradient) gradientWithFlatColor:bg];
-                if (g) { t.backgroundGradient = g; if (t.layeredBackgroundGradient) t.layeredBackgroundGradient = g; }
+                UIKBGradient *g = KKKeyGradient(bg);
+                if (g) KKColorTraitsTree(t, g, [NSMutableSet set]);
             }
             if (fg) {
                 t.symbolStyle.textColor = fg; t.symbolStyle.textOpacity = 1;
@@ -1926,7 +1921,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
 }
 - (double)keyCornerRadius {
     double r = %orig;
-    if (KKOn() && KKB(@"KeyRound")) return MAX(r, 10);
+    if (KKOn() && YES /* iOS 26 风格常开 */) return MAX(r, 10);
     if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
     return r;
 }
@@ -1939,8 +1934,8 @@ static const void *kKKPanelKey = &kKKPanelKey;
     %orig;
     self.clipsToBounds = NO;
     UIView *panel = objc_getAssociatedObject(self, kKKPanelKey);
-    BOOL glass = KKOn() && (KKB(@"Glass") || YES);   // iOS 26 风格面板常开
-    BOOL s26 = KKOn() && YES;   // iOS 26 悬浮卡片风格常开（两边留白是正常外观）
+    BOOL glass = KKOn() && (KKB(@"Glass") || YES /* iOS 26 风格常开 */);
+    BOOL s26 = KKOn() && YES /* iOS 26 风格常开 */;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     NSString *bgHex = (KKOn() && KKB(@"ColorsEnabled")) ? KKS(dark ? @"KbBgD" : @"KbBgL") : @"";
     UIColor *bg = KKHexColor(bgHex);
@@ -2141,7 +2136,7 @@ static void KKReloadIfStale(void) {
             if (!KKB(@"Debug") || gSB) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *ver = [[NSBundle bundleWithPath:@"/Library/PreferenceBundles/KeyKitPrefs.bundle"] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@\n圆角: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, [NSString stringWithFormat:@"%@ 键%@ 渐变%@", gDiagBD, gDiagKeyColor, gDiagGradOK], gDiagRound]);
+                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@\n圆角: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD, gDiagRound]);
                 (void)ver;
             });
         }];
