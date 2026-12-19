@@ -149,19 +149,18 @@ static inline NSDictionary *KKDefaults(void) {
         d = @{
             @"Enabled": @YES,
             @"Haptics": @YES,
-            @"Debug": @YES,
+            @"Debug": @NO,
             @"Sound": @NO,
             @"ButtonAnim": @YES,
             // 外观
             @"Glass": @YES,
-            @"KeyRound": @YES,             // 按键圆角
-            @"Style26": @NO,
-            @"ThemeCharAlpha": @100,       // 主题字符键浓度 %
-            @"ThemeFuncAlpha": @100,       // 主题功能键浓度 %
-            @"Theme": @0,                  // 内置主题 0 默认               // iOS 26 风格
+            @"KeyRound": @YES,
             @"GlassMenu": @YES,
             @"TextureKeys": @NO,
             @"ColorsEnabled": @NO,
+            @"Theme": @0,
+            @"ThemeCharAlpha": @100,
+            @"ThemeFuncAlpha": @100,
             @"ShadowMode": @0,
             @"ShadowH": @0.5,
             @"StrokeW": @0,
