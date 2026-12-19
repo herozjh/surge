@@ -92,6 +92,7 @@ lst('ToolbarPos','位置',['和候选栏共用','候选栏下方','键盘上方'
 sw('CandAutoHide','没打字时收起候选栏',True,'rectangle.compress.vertical','FF9500')
 lst('CandFont','候选词字体',['系统','苹方 中粗','苹方 细','宋体','苹方 粗'],[0,1,2,3,4],1,'textformat.alt','007AFF')
 lst('CandSize','候选词字号',['默认','17','19','21','23'],[0,17,19,21,23],0,'textformat.size','5856D6')
+lst('ToolbarBtnSize','按钮大小',['小','中','大'],[0,1,2],0,'square.resize','FF9F0A')
 lst('ToolbarRows','行数',['1 行','2 行','3 行'],[1,2,3],1,'list.number','5E5CE6')
 sw('ToolbarLabels','显示文字',False,'textformat','AF52DE')
 lst('ToolbarStyle','样式',['按键风格','平铺'],[0,1],0,'paintbrush.fill','FF2D55')

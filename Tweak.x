@@ -1,4 +1,4 @@
-#define KKVERSION @"2.5.0"
+#define KKVERSION @"2.5.1"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -150,6 +150,8 @@ static double KKD(NSString *k) { return [KKP(k) doubleValue]; }
 static NSString *KKS(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSString.class] ? v : @""; }
 static NSArray *KKA(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSArray.class] ? v : @[]; }
 static BOOL KKOn(void) { return KKB(@"Enabled"); }
+static CGFloat KKBtnIcon(void);
+static CGFloat KKBtnH(void);
 
 #pragma mark - 小工具
 
@@ -896,8 +898,8 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     b.actionID = aid;
     NSString *sym = info[2];
     UIImage *img = nil;
-    if (pill && !label && [sym hasSuffix:@".fill"]) img = KKSymbol([sym substringToIndex:sym.length - 5], 19, UIImageSymbolWeightLight);   // 按键风格用线条图标，更轻
-    if (!img) img = KKSymbol(sym, label ? 12 : (pill ? 19 : 15), pill ? UIImageSymbolWeightLight : UIImageSymbolWeightRegular);
+    if (pill && !label && [sym hasSuffix:@".fill"]) img = KKSymbol([sym substringToIndex:sym.length - 5], KKBtnIcon(), UIImageSymbolWeightLight);   // 按键风格用线条图标，更轻
+    if (!img) img = KKSymbol(sym, label ? 12 : (pill ? KKBtnIcon() : 15), pill ? UIImageSymbolWeightLight : UIImageSymbolWeightRegular);
     if (img) [b setImage:img forState:UIControlStateNormal];
     if (label || !img) {
         [b setTitle:info[1] forState:UIControlStateNormal];
@@ -981,6 +983,8 @@ static CGFloat KKRowH(void) {
     if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH;
     return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40;   // 按键风格：和字母键同一行距
 }
+static CGFloat KKBtnH(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 42 : (z == 1 ? 38 : 34); }   // 小/中/大
+static CGFloat KKBtnIcon(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 19 : (z == 1 ? 17.5 : 16); }
 static NSInteger KKRowCount(void) { if (KKSharedMode()) return 1; NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
 @implementation KKToolbar
@@ -1023,7 +1027,7 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return 1; NSInteger n = 
     return CGSizeMake(UIViewNoIntrinsicMetric, KKRowH() * KKRowCount() + 4);
 }
 - (NSString *)currentSig {
-    return [NSString stringWithFormat:@"%@|%@|%@|%@|%d|%.0f|%ld", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden, self.bounds.size.width, (long)gPrefsGen + (long)(KKRowH() * 1000)];
+    return [NSString stringWithFormat:@"%@|%@|%@|%@|%d|%.0f|%ld", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden, self.bounds.size.width, (long)gPrefsGen + (long)(KKRowH() * 1000) + (long)KKBtnH() * 7];
 }
 - (void)rebuild {
     self.sig = [self currentSig];
@@ -1044,7 +1048,7 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return 1; NSInteger n = 
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
-        CGFloat bh = pill ? MIN(42, KKRowH() - 8) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
+        CGFloat bh = pill ? MIN(KKBtnH(), KKRowH() - 8) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
         BOOL even = pill && !label && to > from;
         CGFloat ew = 0;
         if (even) {
