@@ -13,8 +13,6 @@
 			<string>翻译</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>
@@ -59,8 +57,6 @@
 			</array>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>
@@ -99,8 +95,6 @@
 			<string>AI</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>autoCaps</key>
 			<string>None</string>
 			<key>cell</key>
@@ -119,8 +113,6 @@
 			<string>https://api.openai.com/v1</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>autoCaps</key>
 			<string>None</string>
 			<key>cell</key>
@@ -141,8 +133,6 @@
 			<string>sk-...</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>autoCaps</key>
 			<string>None</string>
 			<key>cell</key>
@@ -189,8 +179,6 @@
 			<string>AI 回复提示词</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>

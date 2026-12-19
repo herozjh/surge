@@ -1,11 +1,12 @@
 # 生成 Prefs/Resources/*.plist（首页 + 各模块子页）
 import plistlib
-D='com.hark.keykit'; N='com.hark.keykit/prefs'
+D='com.hark.keykit'   # 通知由设置页写完镜像后自己发（KKCommit），cell 不带 PostNotification
 items=[]
 def page(): 
     global items; items=[]
 def save(name,title):
-    plistlib.dump({'items':items,'title':title},open(f'Prefs/Resources/{name}.plist','wb'))
+    import os
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),f'Prefs/Resources/{name}.plist'),'wb') as fp: plistlib.dump({'items':items,'title':title},fp)
     print(name,len(items))
 def g(label=None,footer=None):
     d={'cell':'PSGroupCell'}
@@ -13,21 +14,21 @@ def g(label=None,footer=None):
     if footer: d['footerText']=footer
     items.append(d)
 def sw(k,l,d,sym,col,refresh=False):
-    x={'cell':'PSSwitchCell','key':k,'label':l,'default':d,'defaults':D,'PostNotification':N,'kkSymbol':sym,'kkColor':col}
+    x={'cell':'PSSwitchCell','key':k,'label':l,'default':d,'defaults':D,'kkSymbol':sym,'kkColor':col}
     if refresh: x['kkRefresh']=True
     items.append(x)
-def lst(k,l,titles,values,d,sym,col): items.append({'cell':'PSLinkListCell','detail':'PSListItemsController','key':k,'label':l,'default':d,'validTitles':titles,'validValues':values,'defaults':D,'PostNotification':N,'kkSymbol':sym,'kkColor':col})
-def seg(k,titles,values,d): items.append({'cell':'PSSegmentCell','key':k,'default':d,'validTitles':titles,'validValues':values,'defaults':D,'PostNotification':N})
+def lst(k,l,titles,values,d,sym,col): items.append({'cell':'PSLinkListCell','detail':'PSListItemsController','key':k,'label':l,'default':d,'validTitles':titles,'validValues':values,'defaults':D,'kkSymbol':sym,'kkColor':col})
+def seg(k,titles,values,d): items.append({'cell':'PSSegmentCell','key':k,'default':d,'validTitles':titles,'validValues':values,'defaults':D})
 def label(l,sym,col): items.append({'cell':'PSStaticTextCell','label':l,'kkSymbol':sym,'kkColor':col})
 def txt(k,l,d='',ph='',secure=False):
-    x={'cell':'PSEditTextCell','key':k,'label':l,'default':d,'placeholder':ph,'defaults':D,'PostNotification':N,'noAutoCorrect':True,'autoCaps':'None'}
+    x={'cell':'PSEditTextCell','key':k,'label':l,'default':d,'placeholder':ph,'defaults':D,'noAutoCorrect':True,'autoCaps':'None'}
     if secure: x['isSecure']=True
     items.append(x)
 def sld(k,l,mn,mx,d,sym=None,col=None):
     x={'cell':'PSStaticTextCell','label':l}
     if sym: x['kkSymbol']=sym; x['kkColor']=col
     items.append(x)
-    items.append({'cell':'PSSliderCell','key':k,'min':mn,'max':mx,'default':d,'showValue':True,'defaults':D,'PostNotification':N})
+    items.append({'cell':'PSSliderCell','key':k,'min':mn,'max':mx,'default':d,'showValue':True,'defaults':D})
 def nav(l,a,sym,col): items.append({'cell':'PSButtonCell','label':l,'action':a,'kkNav':True,'kkSymbol':sym,'kkColor':col})
 def module(l,a,key,sym,col): items.append({'cell':'PSButtonCell','label':l,'action':a,'kkModule':key,'kkSymbol':sym,'kkColor':col})
 def btn(l,a,sym,col,danger=False):
@@ -48,16 +49,16 @@ g('模块','按键盘从上到下排列：顶栏、按键、底栏。')
 module('顶栏','openToolbar','ToolbarEnabled','menubar.rectangle','7B5CFA')
 module('滑键','openSwipe','SwipeEnabled','hand.draw.fill','3478F6')
 module('底栏','openDock','DockEnabled','dock.rectangle','20B486')
-g('外观','玻璃质感：键盘与候选栏合成一块圆角半透明面板，顶栏也是玻璃面板。键盘圆角：按键使用更圆的外形。玻璃菜单：动作菜单用毛玻璃浮层。质感按键：按键带描边和阴影。键盘配色：自定义字符键、功能键和键盘背景的颜色。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。')
+g('外观','iOS 26 风格（默认开）：全宽键盘、顶部大圆角，浅灰底 + 白色字符键 + 灰色功能键，无按键阴影；选了主题或自定义配色时按键颜色以它们为准。玻璃质感：键盘与候选栏合成一块半透明面板。顶部圆角：不用 iOS 26 风格时单独给键盘顶部加圆角。键盘圆角：按键使用更圆的外形。玻璃菜单：动作菜单用毛玻璃浮层。质感按键：按键带描边和阴影。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。')
+sw('Style26','iOS 26 风格',True,'keyboard.fill','007AFF')
 sw('Glass','玻璃质感',True,'sparkles','32ADE6')
-sw('LiquidGlass','iOS26悬浮玻璃',False,'rectangle.inset.filled','32ADE6')
 sw('GlassTopRound','顶部圆角',False,'rectangle.roundedtop','32ADE6')
 sw('KeyRound','键盘圆角',True,'keyboard','5E5CE6')
 sw('GlassMenu','玻璃菜单',True,'text.bubble','32ADE6')
 sw('TextureKeys','质感按键',False,'square.on.square','FF9500')
 lst('Theme','主题',['默认','薄荷','暮光','樱粉','海蓝','奶咖','墨黑','极光','晚霞','森林','樱雪'],[0,1,2,3,4,5,6,7,8,9,10],0,'paintpalette','FF375F')
-sld('ThemeCharAlpha','主题字符键浓度',40,160,100,'circle.lefthalf.filled','FF375F')
-sld('ThemeFuncAlpha','主题功能键浓度',40,160,100,'circle.righthalf.filled','FF375F')
+sld('ThemeCharAlpha','主题字符键浓度',40,105,100,'circle.lefthalf.filled','FF375F')
+sld('ThemeFuncAlpha','主题功能键浓度',40,105,100,'circle.righthalf.filled','FF375F')
 nav('键盘配色','openColors','paintpalette.fill','FF9500')
 g('通用')
 sw('Enabled','启用 KeyKit',True,'power','34C759',True)

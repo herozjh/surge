@@ -11,8 +11,6 @@
 			<string>在上面的输入框里试顶栏，改动马上生效。App 自带输入栏的输入框（如备忘录、信息）不加顶栏。</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -119,8 +117,6 @@
 			<string>反馈</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -137,8 +133,6 @@
 			<string>触感反馈</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -155,8 +149,6 @@
 			<string>音效反馈</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>

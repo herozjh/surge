@@ -13,8 +13,150 @@
 			<string>顶栏布局</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>ToolbarPos</string>
+			<key>kkColor</key>
+			<string>34C759</string>
+			<key>kkSymbol</key>
+			<string>rectangle.split.1x2</string>
+			<key>label</key>
+			<string>位置</string>
+			<key>validTitles</key>
+			<array>
+				<string>和候选栏共用</string>
+				<string>候选栏下方</string>
+				<string>键盘上方</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>2</integer>
+				<integer>1</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>CandAutoHide</string>
+			<key>kkColor</key>
+			<string>FF9500</string>
+			<key>kkSymbol</key>
+			<string>rectangle.compress.vertical</string>
+			<key>label</key>
+			<string>没打字时收起候选栏</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>1</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>CandFont</string>
+			<key>kkColor</key>
+			<string>007AFF</string>
+			<key>kkSymbol</key>
+			<string>textformat.alt</string>
+			<key>label</key>
+			<string>候选词字体</string>
+			<key>validTitles</key>
+			<array>
+				<string>系统</string>
+				<string>苹方 中粗</string>
+				<string>苹方 细</string>
+				<string>宋体</string>
+				<string>苹方 粗</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>CandSize</string>
+			<key>kkColor</key>
+			<string>5856D6</string>
+			<key>kkSymbol</key>
+			<string>textformat.size</string>
+			<key>label</key>
+			<string>候选词字号</string>
+			<key>validTitles</key>
+			<array>
+				<string>默认</string>
+				<string>17</string>
+				<string>19</string>
+				<string>21</string>
+				<string>23</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>17</integer>
+				<integer>19</integer>
+				<integer>21</integer>
+				<integer>23</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>ToolbarBtnSize</string>
+			<key>kkColor</key>
+			<string>FF9F0A</string>
+			<key>kkSymbol</key>
+			<string>square.resize</string>
+			<key>label</key>
+			<string>按钮大小</string>
+			<key>validTitles</key>
+			<array>
+				<string>小</string>
+				<string>中</string>
+				<string>大</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>
@@ -45,12 +187,10 @@
 			</array>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
-			<true/>
+			<false/>
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>key</key>
@@ -63,8 +203,6 @@
 			<string>显示文字</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>default</key>

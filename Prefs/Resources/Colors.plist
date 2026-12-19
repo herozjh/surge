@@ -13,8 +13,6 @@
 			<string>键盘配色</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -147,8 +145,6 @@
 			<string>阴影</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSegmentCell</string>
 			<key>default</key>
@@ -201,8 +197,6 @@
 			<string>阴影高度（自定义时，0–3 pt）</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
@@ -229,8 +223,6 @@
 			<string>描边粗细（0–2 pt，0 为关闭）</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
@@ -305,8 +297,6 @@
 			<string>着色浓度（浅色）</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
@@ -333,8 +323,6 @@
 			<string>着色浓度（深色）</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>

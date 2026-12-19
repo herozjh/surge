@@ -58,13 +58,27 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>玻璃质感：键盘与候选栏合成一块圆角半透明面板，顶栏也是玻璃面板。键盘圆角：按键使用更圆的外形。玻璃菜单：动作菜单用毛玻璃浮层。质感按键：按键带描边和阴影。键盘配色：自定义字符键、功能键和键盘背景的颜色。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
+			<string>iOS 26 风格（默认开）：全宽键盘、顶部大圆角，浅灰底 + 白色字符键 + 灰色功能键，无按键阴影；选了主题或自定义配色时按键颜色以它们为准。玻璃质感：键盘与候选栏合成一块半透明面板。顶部圆角：不用 iOS 26 风格时单独给键盘顶部加圆角。键盘圆角：按键使用更圆的外形。玻璃菜单：动作菜单用毛玻璃浮层。质感按键：按键带描边和阴影。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
 			<key>label</key>
 			<string>外观</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>Style26</string>
+			<key>kkColor</key>
+			<string>007AFF</string>
+			<key>kkSymbol</key>
+			<string>keyboard.fill</string>
+			<key>label</key>
+			<string>iOS 26 风格</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -81,8 +95,22 @@
 			<string>玻璃质感</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>GlassTopRound</string>
+			<key>kkColor</key>
+			<string>32ADE6</string>
+			<key>kkSymbol</key>
+			<string>rectangle.roundedtop</string>
+			<key>label</key>
+			<string>顶部圆角</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -99,8 +127,6 @@
 			<string>键盘圆角</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -117,8 +143,6 @@
 			<string>玻璃菜单</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -133,6 +157,104 @@
 			<string>square.on.square</string>
 			<key>label</key>
 			<string>质感按键</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>Theme</string>
+			<key>kkColor</key>
+			<string>FF375F</string>
+			<key>kkSymbol</key>
+			<string>paintpalette</string>
+			<key>label</key>
+			<string>主题</string>
+			<key>validTitles</key>
+			<array>
+				<string>默认</string>
+				<string>薄荷</string>
+				<string>暮光</string>
+				<string>樱粉</string>
+				<string>海蓝</string>
+				<string>奶咖</string>
+				<string>墨黑</string>
+				<string>极光</string>
+				<string>晚霞</string>
+				<string>森林</string>
+				<string>樱雪</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+				<integer>7</integer>
+				<integer>8</integer>
+				<integer>9</integer>
+				<integer>10</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSStaticTextCell</string>
+			<key>kkColor</key>
+			<string>FF375F</string>
+			<key>kkSymbol</key>
+			<string>circle.lefthalf.filled</string>
+			<key>label</key>
+			<string>主题字符键浓度</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>100</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>ThemeCharAlpha</string>
+			<key>max</key>
+			<integer>105</integer>
+			<key>min</key>
+			<integer>40</integer>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSStaticTextCell</string>
+			<key>kkColor</key>
+			<string>FF375F</string>
+			<key>kkSymbol</key>
+			<string>circle.righthalf.filled</string>
+			<key>label</key>
+			<string>主题功能键浓度</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<integer>100</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>ThemeFuncAlpha</string>
+			<key>max</key>
+			<integer>105</integer>
+			<key>min</key>
+			<integer>40</integer>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>action</key>
@@ -155,8 +277,6 @@
 			<string>通用</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -175,8 +295,6 @@
 			<string>启用 KeyKit</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>

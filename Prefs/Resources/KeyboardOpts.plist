@@ -11,8 +11,6 @@
 			<string>输入框</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -27,6 +25,22 @@
 			<string>safari.fill</string>
 			<key>label</key>
 			<string>网页输入框也加顶栏</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>HideWebBar</string>
+			<key>kkColor</key>
+			<string>8E8E93</string>
+			<key>kkSymbol</key>
+			<string>xmark.rectangle</string>
+			<key>label</key>
+			<string>隐藏输入框「完成」条</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -129,8 +143,6 @@
 			<string>自定义文本5</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>autoCaps</key>
 			<string>None</string>
 			<key>cell</key>
@@ -149,8 +161,6 @@
 			<string>yyyy-MM-dd</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.hark.keykit/prefs</string>
 			<key>autoCaps</key>
 			<string>None</string>
 			<key>cell</key>

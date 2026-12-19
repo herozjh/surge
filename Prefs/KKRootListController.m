@@ -51,16 +51,20 @@ static UIImage *KKBigIcon(NSString *sym, UIColor *c1, UIColor *c2, CGFloat s) {
 
 #pragma mark - 读写
 
-// 设置写进 cfprefsd 后，同时把完整设置镜像到 jbroot 文件：沙盒 App 读不到 cfprefsd，只能读这个文件
+// 设置写进 cfprefsd 后，同时把设置镜像到 jbroot 文件：沙盒 App 读不到 cfprefsd，只能读文件。
+// 公共镜像（0644）不含 AIKey / Script，它们单独写进 0600 的密钥文件。先写完文件再发通知，App 不会读到旧镜像
 static NSDictionary *KKAllStored(void);
 static void KKCommit(void) {
     CFPreferencesAppSynchronize(KKDOMAIN);
-    NSDictionary *d = KKAllStored();
-    NSString *path = jbroot(KKMIRROR);
-    [[NSFileManager defaultManager] createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0777} error:nil];
-    [d ?: @{} writeToFile:path atomically:YES];
-    [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions: @0644} ofItemAtPath:path error:nil];
+    KKWriteMirrors(KKAllStored());
     notify_post(KKNOTIFY);
+}
+// 开关 / 滑块 / 列表改值：合并 0.15 秒内的连续改动，只写一次文件、发一次通知
+static BOOL gCommitPending;
+static void KKCommitSoon(void) {
+    if (gCommitPending) return;
+    gCommitPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ gCommitPending = NO; KKCommit(); });
 }
 
 static id KKGet(NSString *k) {
@@ -395,9 +399,10 @@ static NSString *KKSwipeSummary(NSDictionary *m) {
     [self rebuildHeader];
     [[self table] reloadData];
 }
-- (void)viewWillDisappear:(BOOL)a { [super viewWillDisappear:a]; }
+- (void)viewWillDisappear:(BOOL)a { [super viewWillDisappear:a]; if (gCommitPending) { gCommitPending = NO; KKCommit(); } }
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)sp {
     [super setPreferenceValue:value specifier:sp];
+    KKCommitSoon();   // plist 里不再让 PS 自己发通知：先写镜像再通知
     if ([[sp propertyForKey:@"kkRefresh"] boolValue]) dispatch_async(dispatch_get_main_queue(), ^{ [self rebuildHeader]; });
 }
 // 顶部卡片

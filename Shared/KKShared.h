@@ -1,11 +1,41 @@
 // KeyKit 共享定义：动作清单、默认设置（插件和设置页共用）
 #pragma once
 #import <Foundation/Foundation.h>
+#import <fcntl.h>
+#import <unistd.h>
+#import <roothide.h>
 
 #define KKDOMAIN_NS @"com.hark.keykit"
 #define KKDOMAIN CFSTR("com.hark.keykit")
 #define KKNOTIFY "com.hark.keykit/prefs"
-#define KKMIRROR @"/Library/KeyKit/prefs.plist"   // jbroot 下的镜像，沙盒 App 读它
+#define KKMIRROR @"/Library/KeyKit/prefs.plist"   // jbroot 下的镜像，沙盒 App 读它（0644，不含密钥）
+#define KKSECRETS @"/Library/KeyKit/secrets.plist" // AIKey / Script 单独存（0600），只在用到时读
+
+// 不进公共镜像的键
+static inline NSArray<NSString *> *KKSecretKeys(void) { return @[@"AIKey", @"Script"]; }
+
+// 把 cfprefsd 里的完整设置写成两份文件：公共镜像（去掉密钥，0644）+ 密钥文件（0600，原子替换）
+static inline void KKWriteMirrors(NSDictionary *all) {
+    NSMutableDictionary *pub = [(all ?: @{}) mutableCopy];
+    NSMutableDictionary *sec = [NSMutableDictionary dictionary];
+    for (NSString *k in KKSecretKeys()) { if (pub[k]) sec[k] = pub[k]; [pub removeObjectForKey:k]; }
+    NSString *path = jbroot(KKMIRROR);
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0777} error:nil];
+    [pub writeToFile:path atomically:YES];
+    [fm setAttributes:@{NSFilePosixPermissions: @0644} ofItemAtPath:path error:nil];
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:sec format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    if (!data) return;
+    NSString *spath = jbroot(KKSECRETS);
+    NSString *tmp = [spath stringByAppendingString:@".tmp"];
+    unlink(tmp.fileSystemRepresentation);
+    int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return;
+    BOOL ok = write(fd, data.bytes, data.length) == (ssize_t)data.length;
+    fchmod(fd, 0600);
+    close(fd);
+    if (ok) rename(tmp.fileSystemRepresentation, spath.fileSystemRepresentation); else unlink(tmp.fileSystemRepresentation);
+}
 
 // @[id, 标题, SF Symbol]
 static inline NSArray<NSArray<NSString *> *> *KKAllActions(void) {
@@ -176,10 +206,10 @@ static inline NSDictionary *KKDefaults(void) {
             @"ToolbarInWeb": @NO,
             @"HideWebBar": @YES,
             @"CandAutoHide": @YES,
-            @"LiquidGlass": @NO,           // iOS26/27 悬浮毛玻璃卡片(四边留缝全圆角+圆按键+去阴影)
-            @"GlassTopRound": @NO,         // 玻璃键盘顶部圆角         // 没在打字时收起候选栏
+            @"Style26": @YES,              // iOS 26 风格：全宽、顶部大圆角、浅灰底白键灰功能键、无阴影（默认开）
+            @"GlassTopRound": @NO,         // 玻璃键盘顶部圆角（非 iOS 26 风格时）
             @"CandFont": @1,               // 候选词字体 0 系统 1 苹方中粗 2 苹方细 3 宋体 4 苹方粗
-            @"CandSize": @0,               // 0 = 系统默认大小           // 隐藏网页输入框的「完成」条（工具栏在候选栏下方时）
+            @"CandSize": @0,               // 0 = 系统默认大小
             @"ToolbarStyle": @0,            // 0 胶囊 1 平铺
             @"ToolbarItems": @[@"selectAll", @"smartCopy", @"paste", @"smartCut", @"undo", @"redo", @"clearAll", @"restoreInput",
                                @"cursorLeft", @"cursorRight", @"lineStart", @"lineEnd", @"selectWord", @"translate", @"ai",
