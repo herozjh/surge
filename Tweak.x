@@ -874,7 +874,10 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     NSArray *info = KKActionMap()[aid];
     KKButton *b = [KKButton buttonWithType:UIButtonTypeSystem];
     b.actionID = aid;
-    UIImage *img = KKSymbol(info[2], label ? 12 : (pill ? 20 : 15), UIImageSymbolWeightRegular);
+    NSString *sym = info[2];
+    UIImage *img = nil;
+    if (pill && !label && [sym hasSuffix:@".fill"]) img = KKSymbol([sym substringToIndex:sym.length - 5], 19, UIImageSymbolWeightLight);   // 按键风格用线条图标，更轻
+    if (!img) img = KKSymbol(sym, label ? 12 : (pill ? 19 : 15), pill ? UIImageSymbolWeightLight : UIImageSymbolWeightRegular);
     if (img) [b setImage:img forState:UIControlStateNormal];
     if (label || !img) {
         [b setTitle:info[1] forState:UIControlStateNormal];
@@ -1123,9 +1126,21 @@ static UIView *KKToolbarFor(UIResponder *r) {
 #pragma mark - 工具栏嵌在候选栏下方
 
 // 思路：把系统候选栏（输入助理栏）加高一行，原有内容压回顶部，空出来的一行放工具栏
+static int gDbgEmbH, gDbgEmbL, gDbgEmbOK;
+static UIResponder *KKInputResponder(void) {
+    // 微信等 App 里 sendAction 找第一响应者不一定准，先问系统键盘当前在给谁打字
+    UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
+    id d = nil;
+    @try {
+        if ([impl respondsToSelector:@selector(inputDelegate)]) d = ((id (*)(id, SEL))objc_msgSend)(impl, @selector(inputDelegate));
+        if (!d && [impl respondsToSelector:@selector(delegate)]) d = ((id (*)(id, SEL))objc_msgSend)(impl, @selector(delegate));
+    } @catch (NSException *e) {}
+    if ([d isKindOfClass:UIResponder.class]) return d;
+    return KKFirstResponder();
+}
 static BOOL KKEmbedWanted(void) {
     if (!KKEmbedMode() || gToolbarHidden) return NO;
-    UIResponder *r = KKFirstResponder();
+    UIResponder *r = KKInputResponder();
     if (!KKToolbarWanted(r)) return NO;
     if ([r isKindOfClass:objc_getClass("WKContentView")] && !KKB(@"ToolbarInWeb")) {}
     return YES;
@@ -1138,7 +1153,9 @@ static void KKLayoutEmbedded(UIView *av) {
     CGFloat extra = KKEmbedWanted() ? KKEmbedH() : 0;
     CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
     CGFloat base = H - extra;
+    gDbgEmbL++;
     if (extra <= 0 || base < 30) { tb.hidden = YES; return; }   // 高度没加上（比如这个键盘没有候选栏）就不显示
+    gDbgEmbOK++;
     if (!tb) {
         gMakeEmbedded = YES;
         tb = [KKToolbar new];
@@ -1161,7 +1178,7 @@ static void KKLayoutEmbedded(UIView *av) {
 %hook UISystemInputAssistantViewController
 - (double)preferredHeightForTraitCollection:(id)tc {
     double h = %orig;
-    if (h > 0 && KKEmbedWanted()) h += KKEmbedH();
+    if (h > 0 && KKEmbedWanted()) { h += KKEmbedH(); gDbgEmbH++; }
     return h;
 }
 %end
@@ -1660,6 +1677,21 @@ static void KKReloadIfStale(void) {
         Class tav = objc_getClass("TUISystemInputAssistantView");
         if (!tav) { [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/TextInputUI.framework"] load]; tav = objc_getClass("TUISystemInputAssistantView"); }
         if (tav && objc_getClass("UISystemInputAssistantViewController")) %init(Assist, TUISystemInputAssistantView = tav);
+        // 键盘弹出时候选栏高度没算上（App 先弹键盘后设焦点）：等弹完补算一次，每个输入框只补一次
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (!KKEmbedWanted()) return;
+                int before = gDbgEmbOK;
+                UIResponder *r = KKInputResponder();
+                static const void *kTried = &kTried;
+                if (!r || objc_getAssociatedObject(r, kTried)) return;
+                // 已经有可见的嵌入工具栏就不用补
+                for (KKToolbar *t in gToolbars.allObjects) if (t.embedded && !t.hidden && t.window) return;
+                (void)before;
+                objc_setAssociatedObject(r, kTried, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                [r reloadInputViews];
+            });
+        }];
         // 调试：每个 App 第一次弹键盘时提示加载状态（设置里可关）
         __block id obs = nil;
         obs = [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
@@ -1667,8 +1699,8 @@ static void KKReloadIfStale(void) {
             if (!KKB(@"Debug")) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *fr = NSStringFromClass([KKFirstResponder() class]) ?: @"无";
-                KKToast([NSString stringWithFormat:@"KeyKit 已加载 %@ 设置:%@\n总开关%@ 输入框:%@ 栏:%d 键盘:%d%@ Dock:%d%@",
-                    bid, gUnsandboxed ? @"直读" : (gPrefsFileOK ? [NSString stringWithFormat:@"镜像%lu项", (unsigned long)gPrefs.count] : @"镜像读不到"), KKOn() ? @"开" : @"关", fr, gDbgAcc, gDbgStar, %c(UIKeyboardLayoutStar) ? @"" : @"(无类)", gDbgDock, %c(UIKeyboardDockView) ? @"" : @"(无类)"]);
+                KKToast([NSString stringWithFormat:@"KeyKit 已加载 %@ 设置:%@\n总开关%@ 输入框:%@ 栏:%d 键盘:%d%@ Dock:%d%@ 嵌:%d/%d/%d",
+                    bid, gUnsandboxed ? @"直读" : (gPrefsFileOK ? [NSString stringWithFormat:@"镜像%lu项", (unsigned long)gPrefs.count] : @"镜像读不到"), KKOn() ? @"开" : @"关", fr, gDbgAcc, gDbgStar, %c(UIKeyboardLayoutStar) ? @"" : @"(无类)", gDbgDock, %c(UIKeyboardDockView) ? @"" : @"(无类)", gDbgEmbH, gDbgEmbL, gDbgEmbOK]);
             });
         }];
     }
