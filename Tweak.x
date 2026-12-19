@@ -1,4 +1,4 @@
-#define KKVERSION @"2.8.7"
+#define KKVERSION @"2.8.8"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -987,17 +987,29 @@ static BOOL gMakeEmbedded;
 static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";   // 下一个 KKToolbar 是嵌进候选栏下方的
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
+static NSInteger KKToolbarRowCountFor(NSUInteger count);
 static CGFloat KKRowH(void) {
-    if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH / KKRowCount();
+    if (KKSharedMode() && gSharedRowH > 20) {
+        NSArray *its = [KKA(@"ToolbarItems") filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id o, NSDictionary *b) { return KKActionMap()[o] != nil; }]];
+        return gSharedRowH / KKToolbarRowCountFor(its.count);   // 自动换行时按动态行数均分
+    }
     return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40;   // 按键风格：和字母键同一行距
 }
 static CGFloat KKBtnH(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 42 : (z == 1 ? 38 : 34); }   // 小/中/大
 static CGFloat KKBtnIcon(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 19 : (z == 1 ? 17.5 : 16); }
 static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 70 && [KKP(@"ToolbarRows") integerValue] >= 2) ? 2 : 1;  /* 共用时按设置的行数，地方不够就一行 */ NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
+// 工具栏动态行数：每行最多 10 个图标，超过自动换行，全部显示
+static NSInteger KKToolbarRowCountFor(NSUInteger count) {
+    NSInteger base = KKRowCount();
+    NSInteger fit = (NSInteger)((count + 9) / 10);   // 每行最多 10 个
+    return MAX(base, MAX(fit, 1));
+}
+
 @implementation KKToolbar
 - (instancetype)init {
-    CGFloat h = KKRowH() * KKRowCount() + 4;
+    NSArray *initItems = [KKA(@"ToolbarItems") filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id o, NSDictionary *b) { return KKActionMap()[o] != nil; }]];
+    CGFloat h = KKRowH() * KKToolbarRowCountFor(initItems.count) + 4;
     BOOL glass = KKB(@"Glass") && !gMakeEmbedded;
     self = [super initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, h) inputViewStyle:(glass || gMakeEmbedded) ? UIInputViewStyleDefault : UIInputViewStyleKeyboard];
     if (self) {
@@ -1032,7 +1044,8 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 7
 - (void)traitCollectionDidChange:(UITraitCollection *)p { [super traitCollectionDidChange:p]; [self setNeedsLayout]; }
 - (CGSize)intrinsicContentSize {
     if (gToolbarHidden) return CGSizeMake(UIViewNoIntrinsicMetric, 0);
-    return CGSizeMake(UIViewNoIntrinsicMetric, KKRowH() * KKRowCount() + 4);
+    NSArray *items = [KKA(@"ToolbarItems") filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id o, NSDictionary *b) { return KKActionMap()[o] != nil; }]];
+    return CGSizeMake(UIViewNoIntrinsicMetric, KKRowH() * KKToolbarRowCountFor(items.count) + 4);
 }
 - (NSString *)currentSig {
     return [NSString stringWithFormat:@"%@|%@|%@|%@|%d|%.0f|%ld", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden, self.bounds.size.width, (long)gPrefsGen + (long)(KKRowH() * 1000) + (long)KKBtnH() * 7];
@@ -1043,16 +1056,18 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 7
     [self.rows removeAllObjects];
     self.hidden = gToolbarHidden;
     NSArray *items = [KKA(@"ToolbarItems") filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(id o, NSDictionary *b) { return KKActionMap()[o] != nil; }]];
-    NSInteger n = KKRowCount();
+    NSInteger n = KKToolbarRowCountFor(items.count);
     BOOL label = KKB(@"ToolbarLabels");
     BOOL pill = [KKP(@"ToolbarStyle") integerValue] == 0;
     NSUInteger per = (items.count + n - 1) / MAX(n, 1);
+    if (per > 10) per = 10;   // 每行最多 10 个，超过自动换行
     for (NSInteger i = 0; i < n; i++) {
         UIScrollView *sv = [UIScrollView new];
         sv.showsHorizontalScrollIndicator = NO;
         sv.alwaysBounceHorizontal = YES;
         sv.delaysContentTouches = NO;
         NSUInteger from = i * per, to = MIN(items.count, from + per);
+        if (from >= items.count) break;   // 实际行数少于 n 时空行不画
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
         if (self.embedded && KKB(@"GlassTopRound") && KKB(@"Glass")) side = 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
@@ -1062,7 +1077,9 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 7
         CGFloat ew = 0;
         if (even) {
             BOOL landscape = W > UIScreen.mainScreen.bounds.size.height;
-            NSUInteger cols = landscape ? 14 : 10;
+            NSUInteger maxCols = landscape ? 14 : 10;
+            NSUInteger want = to - from;   // 本行要显示的图标数
+            NSUInteger cols = want < maxCols ? want : maxCols;   // 不满10个就按实际数铺满一行，全部显示
             ew = floor((W - side * 2 - gap * (cols - 1)) / cols);
             CGFloat used = ew * (to - from) + gap * (to - from - 1);
             if (used < W - side * 2) x = round((W - used) / 2);   // 不满一行时居中
