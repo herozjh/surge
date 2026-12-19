@@ -169,6 +169,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"ToolbarLabels": @NO,
             @"ToolbarPos": @0,             // 0 候选栏下方（嵌进键盘） 1 键盘上方（附件栏）
             @"ToolbarInWeb": @NO,
+            @"HideWebBar": @YES,           // 隐藏网页输入框的「完成」条（工具栏在候选栏下方时）
             @"ToolbarStyle": @0,            // 0 胶囊 1 平铺
             @"ToolbarItems": @[@"selectAll", @"smartCopy", @"paste", @"smartCut", @"undo", @"redo", @"clearAll", @"restoreInput",
                                @"cursorLeft", @"cursorRight", @"lineStart", @"lineEnd", @"selectWord", @"translate", @"ai",

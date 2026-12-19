@@ -1115,6 +1115,8 @@ static UIView *KKToolbarFor(UIResponder *r) {
 %hook WKContentView
 - (UIView *)inputAccessoryView {
     UIView *v = %orig;
+    // 网页输入框自带的「完成 / 上一项 下一项」条：开了隐藏就不要它
+    if (KKOn() && KKB(@"HideWebBar") && KKEmbedMode()) return nil;
     if (KKEmbedMode() || !KKToolbarWanted(self)) return v;
     if (v && !KKB(@"ToolbarInWeb")) return v;
     return KKToolbarFor(self);
@@ -1623,8 +1625,21 @@ static const void *kKKPanelKey = &kKKPanelKey;
     if (glass) {
         // 整块圆角玻璃：上方有工具栏时顶部直角接上去，底部贴屏幕边
         // App 自己的输入附件栏（比如 Safari 的「完成」条）在上面时也直接接上去，不留圆角缺口
-        UIResponder *ir = KKInputResponder();
-        BOOL appAcc = ir.inputAccessoryView != nil && ![ir.inputAccessoryView isKindOfClass:KKToolbar.class];
+        // 在键盘窗口里找：有没有别的条（App 的附件栏）正好贴在键盘顶上
+        BOOL appAcc = NO;
+        UIView *host = self.superview;
+        while (host && ![NSStringFromClass(host.class) containsString:@"InputSetHostView"]) host = host.superview;
+        if (host && self.window) {
+            CGFloat top = [self convertRect:self.bounds toView:nil].origin.y;
+            NSMutableArray *q = [host.subviews mutableCopy];
+            int guard = 0;
+            while (q.count && guard++ < 200 && !appAcc) {
+                UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+                if (v.hidden || v.alpha < 0.05 || [self isDescendantOfView:v] || [v isDescendantOfView:self]) { if (!v.hidden && [self isDescendantOfView:v]) [q addObjectsFromArray:v.subviews]; continue; }
+                CGRect f = [v convertRect:v.bounds toView:nil];
+                if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) appAcc = YES;
+            }
+        }
         BOOL joined = (gToolbarShowing && !gToolbarHidden) || appAcc;
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
