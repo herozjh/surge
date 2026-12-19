@@ -874,7 +874,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     NSArray *info = KKActionMap()[aid];
     KKButton *b = [KKButton buttonWithType:UIButtonTypeSystem];
     b.actionID = aid;
-    UIImage *img = KKSymbol(info[2], label ? 12 : (pill ? 17 : 15), UIImageSymbolWeightRegular);
+    UIImage *img = KKSymbol(info[2], label ? 12 : (pill ? 20 : 15), UIImageSymbolWeightRegular);
     if (img) [b setImage:img forState:UIControlStateNormal];
     if (label || !img) {
         [b setTitle:info[1] forState:UIControlStateNormal];
@@ -906,7 +906,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
         b.layer.shadowOffset = CGSizeMake(0, 1);
         b.layer.shadowRadius = 0;
     }
-    b.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 10);
+    b.contentEdgeInsets = (pill && !label && img) ? UIEdgeInsetsZero : UIEdgeInsetsMake(0, 10, 0, 10);
     [b addTarget:[KKTarget shared] action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:[KKTarget shared] action:@selector(hold:)];
     lp.minimumPressDuration = 0.4;
@@ -943,6 +943,7 @@ static void KKNoteToolbarShowing(BOOL unused) {
 
 @interface KKToolbar : UIInputView
 @property BOOL glass;
+@property BOOL embedded;
 @property (strong) UIVisualEffectView *panel;
 @property (strong) NSMutableArray<UIScrollView *> *rows;
 @property (copy) NSString *sig;
@@ -950,7 +951,7 @@ static void KKNoteToolbarShowing(BOOL unused) {
 @end
 
 static BOOL gMakeEmbedded;   // 下一个 KKToolbar 是嵌进候选栏下方的
-static CGFloat KKRowH(void) { return [KKP(@"ToolbarStyle") integerValue] == 0 ? 50 : 40; }
+static CGFloat KKRowH(void) { return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40; }   // 按键风格：和字母键同一行距
 static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
 @implementation KKToolbar
@@ -960,6 +961,7 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
     self = [super initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, h) inputViewStyle:(glass || gMakeEmbedded) ? UIInputViewStyleDefault : UIInputViewStyleKeyboard];
     if (self) {
         self.glass = glass;
+        self.embedded = gMakeEmbedded;
         if (gMakeEmbedded) self.backgroundColor = UIColor.clearColor;
         if (glass) {
             // 玻璃质感：自己画一块圆角毛玻璃，和键盘面板风格一致
@@ -1011,13 +1013,18 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
         sv.delaysContentTouches = NO;
         NSUInteger from = i * per, to = MIN(items.count, from + per);
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
-        CGFloat side = self.glass ? 9 : 6, gap = 6, x = side;
-        CGFloat bh = pill ? 40 : KKRowH() - 8, by = (KKRowH() - bh) / 2 + (pill ? 1 : 0);
-        // 按键风格 + 纯图标：像一排键一样等宽铺满；放不下时每个最小 36 宽，横向滑动
+        CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
+        // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
+        CGFloat bh = pill ? 42 : KKRowH() - 8, by = (KKRowH() - bh) / 2;
         BOOL even = pill && !label && to > from;
         CGFloat ew = 0;
-        if (even) { NSUInteger c = to - from; ew = floor((W - side * 2 - gap * (c - 1)) / c); if (ew < 36) ew = 36; if (ew > 64) ew = 64; }
-        if (even) { CGFloat used = ew * (to - from) + gap * (to - from - 1); if (used < W - side * 2) x = round((W - used) / 2); }
+        if (even) {
+            BOOL landscape = W > UIScreen.mainScreen.bounds.size.height;
+            NSUInteger cols = landscape ? 14 : 10;
+            ew = floor((W - side * 2 - gap * (cols - 1)) / cols);
+            CGFloat used = ew * (to - from) + gap * (to - from - 1);
+            if (used < W - side * 2) x = round((W - used) / 2);   // 不满一行时居中
+        }
         for (NSUInteger k = from; k < to; k++) {
             KKButton *b = KKMakeButton(items[k], label, pill, bh);
             CGFloat bw = even ? ew : b.frame.size.width;
