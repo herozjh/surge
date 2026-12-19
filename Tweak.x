@@ -1152,6 +1152,22 @@ static BOOL KKEmbedWanted(void) {
 static CGFloat KKEmbedH(void) { return KKRowH() * KKRowCount(); }
 static const void *kKKEmbedKey = &kKKEmbedKey;
 
+// 系统按加高后的高度排了候选栏：撑满的容器压回原高（里面一层层同样处理），被垂直居中的挪回顶部
+static void KKSquashAssist(UIView *v, UIView *tb, id bd, CGFloat H, CGFloat base, CGFloat extra, int depth) {
+    if (depth > 3) return;
+    for (UIView *sv in v.subviews) {
+        if (sv == tb || sv == bd) continue;
+        CGRect f = sv.frame;
+        if (f.size.height >= H - 1) {
+            f.size.height = base; sv.frame = f;
+            KKSquashAssist(sv, tb, bd, H, base, extra, depth + 1);
+            continue;
+        }
+        if (f.origin.y >= extra / 2 - 1) f.origin.y -= extra / 2;               // 居中多出来的那半截
+        if (CGRectGetMaxY(f) > base + 0.5) f.size.height = MAX(0, base - f.origin.y);
+        sv.frame = f;
+    }
+}
 static void KKLayoutEmbedded(UIView *av) {
     KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
     CGFloat extra = KKEmbedWanted() ? KKEmbedH() : 0;
@@ -1187,14 +1203,7 @@ static void KKLayoutEmbedded(UIView *av) {
     if (expanded) { tb.hidden = YES; return; }
     tb.hidden = NO;
     id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
-    for (UIView *sv in av.subviews) {
-        if (sv == tb || sv == bd) continue;
-        CGRect f = sv.frame;
-        if (f.size.height >= H - 1) f.size.height = base;                       // 撑满的：压回原高
-        else f.origin.y = MAX(0, f.origin.y - extra / 2);                         // 系统按新高度垂直居中了：挪回上面
-        if (CGRectGetMaxY(f) > base + 0.5) f.size.height = MAX(0, base - f.origin.y);
-        sv.frame = f;
-    }
+    KKSquashAssist(av, tb, bd, H, base, extra, 0);
     tb.frame = CGRectMake(0, base, W, extra);
     [av bringSubviewToFront:tb];
 }
