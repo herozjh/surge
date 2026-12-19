@@ -1,4 +1,4 @@
-#define KKVERSION @"2.4.3"
+#define KKVERSION @"2.4.4"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1830,6 +1830,10 @@ static const void *kKKPanelKey = &kKKPanelKey;
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         panel.layer.cornerRadius = (joined || !KKB(@"GlassTopRound")) ? 0 : 22;   // 很多 App 键盘后面是黑的，默认直角
+        // 键盘背后那层宿主默认是黑的，系统某些圆角/缝隙会漏出来：直角模式下给它铺上和键盘一样的底色
+        if (host && !KKB(@"GlassTopRound")) host.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+            return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.82 green:0.835 blue:0.86 alpha:1];
+        }];
         ev.frame = panel.bounds; tint.frame = panel.bounds;
         KKStyleGlassTint(tint, self.traitCollection);
     } else {
