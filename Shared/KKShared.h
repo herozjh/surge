@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <fcntl.h>
 #import <unistd.h>
+#import <sys/stat.h>
 #import <roothide.h>
 
 #define KKDOMAIN_NS @"com.hark.keykit"
