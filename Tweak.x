@@ -1771,7 +1771,9 @@ static void KKUpdateIdle(void) {
 @property (strong) NSDictionary *map;
 @property BOOL swallowing;     // 已经开始拦截（不再转发移动）
 @property BOOL consumed;       // 已执行动作，抬手时取消原按键
-@property CFAbsoluteTime t0;   // 按下时间：按住超过系统长按时间（会弹出变体字母）后，这次触摸整个交还系统
+@property CFAbsoluteTime t0;   // 按下时间
+@property CGPoint anchor;      // 最近一次「明显移动」后的位置
+@property CFAbsoluteTime anchorT; // 最近一次明显移动的时间：手指在这里静止超过 kKKHoldStill（系统会弹出变体 ç ć č）就把这次触摸交还系统
 @property (strong) NSTimer *timer;
 @end
 @implementation KKTouchInfo
@@ -1817,6 +1819,20 @@ static NSString *KKDir(CGPoint a, CGPoint b) {
 }
 
 static BOOL KKSwipeOn(void) { return KKOn() && KKB(@"SwipeEnabled"); }
+
+// 区分「快速上滑」和「按住不动等变体弹窗」：
+// 手指每移动超过 kKKStillSlop 点就刷新 anchor/anchorT；只有在某处静止（移动 ≤ kKKStillSlop）累计 ≥ kKKHoldStill 秒，
+// 才认为是长按（系统已/将弹出 ç 等变体），整个触摸交还系统，之后在弹窗里怎么滑都不触发滑键动作。
+// 按下后直接往上滑（即使滑得慢、总时长超过 0.35 秒）只要一直在动，仍算滑键 → 触发 c=复制 等。
+static const CGFloat kKKStillSlop = 6.0;
+static const CFAbsoluteTime kKKHoldStill = 0.35;
+static BOOL KKHeldStill(KKTouchInfo *info, CGPoint p) {
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - info.anchorT >= kKKHoldStill) return YES;   // 上次明显移动后已静止够久（含刚按下就不动）
+    CGPoint a = info.anchor;
+    if (hypot(p.x - a.x, p.y - a.y) > kKKStillSlop) { info.anchor = p; info.anchorT = now; }
+    return NO;
+}
 
 // 上滑提示：在键帽右上角画小字
 static const void *kKKHintsKey = &kKKHintsKey;
@@ -1886,6 +1902,7 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
             KKHapticPrepare();
             KKTouchInfo *info = [KKTouchInfo new];
             info.start = p; info.key = k; info.map = m; info.t0 = CFAbsoluteTimeGetCurrent();
+            info.anchor = p; info.anchorT = info.t0;
             NSString *longAid = m[@"long"];
             if (longAid.length) {
                 double delay = KKD(@"LongPressDelay");
@@ -1914,8 +1931,9 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
         KKTouchInfo *info = [gTouches objectForKey:t];
         if (!info) { [pass addObject:t]; continue; }
         if (info.swallowing) continue;
-        // 没配长按动作、已经按住超过 0.35 秒：系统可能已弹出变体（ç ć č），交还系统，不再当滑键处理
-        if (![info.map[@"long"] length] && CFAbsoluteTimeGetCurrent() - info.t0 > 0.35) {
+        // 没配长按动作、手指静止按住超过 0.35 秒：系统可能已弹出变体（ç ć č），交还系统，不再当滑键处理
+        // （一直在动的慢速上滑不算按住，照样触发滑键）
+        if (![info.map[@"long"] length] && KKHeldStill(info, [t locationInView:self])) {
             [info.timer invalidate]; [gTouches removeObjectForKey:t]; [pass addObject:t]; continue;
         }
         NSString *d = KKDir(info.start, [t locationInView:self]);
@@ -1942,7 +1960,7 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
         [info.timer invalidate];
         [gTouches removeObjectForKey:t];
         if (info.consumed) continue;  // 长按已执行并取消过
-        if (!info.swallowing && ![info.map[@"long"] length] && CFAbsoluteTimeGetCurrent() - info.t0 > 0.35) { [pass addObject:t]; continue; }
+        if (!info.swallowing && ![info.map[@"long"] length] && KKHeldStill(info, [t locationInView:self])) { [pass addObject:t]; continue; }
         NSString *d = KKDir(info.start, [t locationInView:self]);
         NSString *aid = d ? info.map[d] : nil;
         if (aid.length) { [cancel addObject:t]; [todo addObject:aid]; }
