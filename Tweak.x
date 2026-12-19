@@ -1,4 +1,4 @@
-#define KKVERSION @"2.5.4"
+#define KKVERSION @"2.5.5"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1693,6 +1693,9 @@ static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
         [self addSubview:box];
     }
     box.hidden = NO;
+    // 底栏整体下移：先把上次的位移清掉再量位置，最后一起往下挪
+    CGFloat dockOff = KKD(@"DockOffset");
+    globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity;
     CGFloat left = 12, right = W - 12;
     CGFloat cy = 22;
     // 对齐到地球图标本身的中心（按钮的点击区域比图标高，用它的中心会偏下）
@@ -1716,7 +1719,8 @@ static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
     NSUInteger slots = MIN((NSUInteger)per, MAX(n, (NSUInteger)1));
     CGFloat bw = avail / slots;
     CGFloat h = 40;
-    box.frame = CGRectMake(left, cy - h / 2, avail, h);
+    box.frame = CGRectMake(left, cy - h / 2 + dockOff, avail, h);
+    if (dockOff != 0) { CGAffineTransform t = CGAffineTransformMakeTranslation(0, dockOff); globe.transform = t; mic.transform = t; }
     for (NSUInteger i = 0; i < n; i++) box.buttons[i].frame = CGRectMake(i * bw, 0, bw, h);
     // 分页：每页 per 个，左右滑动翻页
     NSUInteger pages = (n + slots - 1) / slots;
