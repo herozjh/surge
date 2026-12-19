@@ -1,4 +1,4 @@
-#define KKVERSION @"2.6.1"
+#define KKVERSION @"2.6.2"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -150,7 +150,7 @@ static double KKD(NSString *k) { return [KKP(k) doubleValue]; }
 static NSString *KKS(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSString.class] ? v : @""; }
 static NSArray *KKA(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSArray.class] ? v : @[]; }
 static BOOL KKOn(void) { return KKB(@"Enabled"); }
-static BOOL KKTopRound(void) { return KKB(@"GlassTopRound") || KKB(@"Style26"); }   // 键盘顶部圆角（和按键圆角分开）
+static BOOL KKTopRound(void) { return KKB(@"GlassTopRound") || YES /* iOS 26 风格常开 */; }   // 键盘顶部圆角（和按键圆角分开）
 static BOOL KKTopRound(void);
 static CGFloat KKBtnIcon(void);
 static CGFloat KKBtnH(void);
@@ -1050,7 +1050,7 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 7
         NSUInteger from = i * per, to = MIN(items.count, from + per);
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
-        if (self.embedded && KKTopRound() && (KKB(@"Glass") || KKB(@"Style26"))) side = 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
+        if (self.embedded && KKTopRound() && (KKB(@"Glass") || YES /* iOS 26 风格常开 */)) side = 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
         CGFloat bh = pill ? MIN(KKBtnH(), KKRowH() - (KKSharedMode() ? 4 : 8)) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
         BOOL even = pill && !label && to > from;
@@ -1249,7 +1249,7 @@ static void KKLayoutShared(UIView *av) {
     tb.hidden = NO;
     tb.frame = CGRectMake(0, 0, W, H);
     // 顶部圆角打开时，候选栏这块跟着键盘面板一起切成同样的圆角
-    BOOL round = KKTopRound() && KKB(@"Glass") && !KKB(@"Style26");   // iOS 26 风格由整张卡片负责圆角
+    BOOL round = KKTopRound() && KKB(@"Glass") && !YES /* iOS 26 风格常开 */;   // iOS 26 风格由整张卡片负责圆角
     av.layer.cornerRadius = round ? 22 : 0;
     av.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     av.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1764,7 +1764,7 @@ static BOOL KKIsFuncKey(UIKBTree *key, UIKBTree *kp) {
 
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !KKOn()) return;
-    if (KKB(@"Style26")) {
+    if (YES /* iOS 26 风格常开 */) {
         // iOS 26 风格：半透明按键、没有底部阴影、一圈很淡的高光边
         @try {
             BOOL light26 = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
@@ -1842,7 +1842,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
 }
 - (double)keyCornerRadius {
     double r = %orig;
-    if (KKOn() && KKB(@"Style26")) return MAX(r, 10);
+    if (KKOn() && YES /* iOS 26 风格常开 */) return MAX(r, 10);
     if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
     return r;
 }
@@ -1855,8 +1855,8 @@ static const void *kKKPanelKey = &kKKPanelKey;
     %orig;
     self.clipsToBounds = NO;
     UIView *panel = objc_getAssociatedObject(self, kKKPanelKey);
-    BOOL glass = KKOn() && (KKB(@"Glass") || KKB(@"Style26"));
-    BOOL s26 = KKOn() && KKB(@"Style26");
+    BOOL glass = KKOn() && (KKB(@"Glass") || YES /* iOS 26 风格常开 */);
+    BOOL s26 = KKOn() && YES /* iOS 26 风格常开 */;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     NSString *bgHex = (KKOn() && KKB(@"ColorsEnabled")) ? KKS(dark ? @"KbBgD" : @"KbBgL") : @"";
     UIColor *bg = KKHexColor(bgHex);
