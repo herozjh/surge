@@ -176,6 +176,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"ToolbarInWeb": @NO,
             @"HideWebBar": @YES,
             @"CandAutoHide": @YES,
+            @"LiquidGlass": @NO,           // iOS26/27 悬浮毛玻璃卡片(四边留缝全圆角+圆按键+去阴影)
             @"GlassTopRound": @NO,         // 玻璃键盘顶部圆角         // 没在打字时收起候选栏
             @"CandFont": @1,               // 候选词字体 0 系统 1 苹方中粗 2 苹方细 3 宋体 4 苹方粗
             @"CandSize": @0,               // 0 = 系统默认大小           // 隐藏网页输入框的「完成」条（工具栏在候选栏下方时）

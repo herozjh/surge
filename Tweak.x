@@ -1,4 +1,4 @@
-#define KKVERSION @"2.8.4"
+#define KKVERSION @"2.8.5"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1801,6 +1801,22 @@ static UIKBGradient *KKKeyGradient(NSString *rgbaStr) {
     }
     return [%c(UIKBGradient) gradientWithFlatColor:rgbaStr];
 }
+// 把 rgba(r,g,b,a) 字符串的 alpha 乘倍数（LiquidGlass 半透明按键用）
+static NSString *KKScaleAlpha(NSString *rgbaStr, double mul) {
+    NSRange rc = [rgbaStr rangeOfString:@"," options:NSBackwardsSearch];
+    if (rc.location == NSNotFound) return rgbaStr;
+    double av = [[rgbaStr substringFromIndex:rc.location + 1] doubleValue] * mul;
+    return [NSString stringWithFormat:@"%@,%f)", [rgbaStr substringToIndex:rc.location], MIN(MAX(av, 0.05), 1.0)];
+}
+// 去掉按键阴影（LiquidGlass 用）
+static void KKStripShadow(UIKBRenderTraits *t) {
+    if (!t || ![t respondsToSelector:@selector(renderEffects)]) return;
+    NSMutableArray *keep = [NSMutableArray array];
+    for (id e in t.renderEffects ?: @[]) if (![e isKindOfClass:%c(UIKBShadowEffect)]) [keep addObject:e];
+    [t removeAllRenderEffects];
+    for (id e in keep) [t addRenderEffect:e];
+}
+
 static void KKColorTraitsTree(UIKBRenderTraits *t, UIKBGradient *g, NSMutableSet *seen) {
     if (!t || [seen containsObject:t]) return;
     [seen addObject:t];
@@ -1816,12 +1832,14 @@ static void KKColorTraitsTree(UIKBRenderTraits *t, UIKBGradient *g, NSMutableSet
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !KKOn()) return;
     BOOL colors = KKB(@"ColorsEnabled"), texture = KKB(@"TextureKeys");
-    if (!colors && !texture) return;
+    BOOL liquid = KKB(@"LiquidGlass");
+    if (!colors && !texture && !liquid) return;
     BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
     NSString *LD = light ? @"L" : @"D";
     BOOL func = KKIsFuncKey(key, kp);
     NSInteger th = [KKP(@"Theme") integerValue];
     @try {
+        if (KKB(@"LiquidGlass")) KKStripShadow(t);
         // 内置主题优先：选了主题就用主题色，忽略自定义配色
         if (th > 0) {
             NSArray *themes = KKThemes();
@@ -1837,6 +1855,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                     tbg = [NSString stringWithFormat:@"%@,%f)", [tbg substringToIndex:rc.location], MIN(MAX(av, 0.05), 1.0)];
                 }
                 NSString *tf = tc[o + 2];
+                if (KKB(@"LiquidGlass")) { tbg = KKScaleAlpha(tbg, 0.86); KKStripShadow(t); }
                 UIKBGradient *g = KKKeyGradient(tbg);
                 if (g) KKColorTraitsTree(t, g, [NSMutableSet set]);
                 t.symbolStyle.textColor = tf; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = tf;
@@ -1848,6 +1867,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             NSString *bg = KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", func ? @"Func" : @"Char", LD]));
             NSString *fg = KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD]));
             if (bg) {
+                if (KKB(@"LiquidGlass")) { bg = KKScaleAlpha(bg, 0.86); KKStripShadow(t); }
                 UIKBGradient *g = KKKeyGradient(bg);
                 if (g) KKColorTraitsTree(t, g, [NSMutableSet set]);
             }
@@ -1897,6 +1917,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
 }
 - (double)keyCornerRadius {
     double r = %orig;
+    if (KKOn() && KKB(@"LiquidGlass")) return MAX(r, 14.0);
     if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
     return r;
 }
@@ -1909,7 +1930,8 @@ static const void *kKKPanelKey = &kKKPanelKey;
     %orig;
     self.clipsToBounds = NO;
     UIView *panel = objc_getAssociatedObject(self, kKKPanelKey);
-    BOOL glass = KKOn() && KKB(@"Glass");
+    BOOL liquid = KKOn() && KKB(@"LiquidGlass");
+    BOOL glass = KKOn() && (KKB(@"Glass") || liquid);
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     NSString *bgHex = (KKOn() && KKB(@"ColorsEnabled")) ? KKS(dark ? @"KbBgD" : @"KbBgL") : @"";
     UIColor *bg = KKHexColor(bgHex);
@@ -1967,11 +1989,22 @@ static const void *kKKPanelKey = &kKKPanelKey;
         }
         BOOL joined = (gToolbarShowing && !gToolbarHidden) || appAcc;
         gDiagBD = [NSString stringWithFormat:@"面板顶%.0f 键盘顶%.0f 宿主%d 接上%d", self.window ? [self convertRect:self.bounds toView:nil].origin.y : -1, gKBFrame.origin.y, host != nil, joined];
+        if (liquid) {
+            // iOS26/27 悬浮毛玻璃卡片：四边留缝，四角全圆，底部也圆
+            CGFloat m = 4, bot = 10;
+            panel.frame = CGRectMake(m, 2, b.size.width - m * 2, b.size.height - bot);
+            panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+            panel.layer.cornerRadius = 26;
+        } else {
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         panel.layer.cornerRadius = (joined || !KKB(@"GlassTopRound")) ? 0 : 22;   // 很多 App 键盘后面是黑的，默认直角
+        }   // 很多 App 键盘后面是黑的，默认直角
         // 一路往上把祖先视图的圆角去掉（有的系统容器自带圆角，角上会漏出黑底），顺便记进调试信息
-        if (!KKB(@"GlassTopRound")) {
+        if (liquid) {
+            // 悬浮卡片四周留缝：宿主底色设成透明，让缝隙透出下面的内容/毛玻璃
+            host.backgroundColor = [UIColor clearColor];
+        } else if (!KKB(@"GlassTopRound")) {
             NSMutableString *rd = [NSMutableString string];
             for (UIView *a = self; a && ![a isKindOfClass:UIWindow.class]; a = a.superview) {
                 if (a.layer.cornerRadius > 0.5) { [rd appendFormat:@"%@=%.0f ", NSStringFromClass(a.class), a.layer.cornerRadius]; a.layer.cornerRadius = 0; }
@@ -1985,7 +2018,7 @@ static const void *kKKPanelKey = &kKKPanelKey;
             if (rd.length) gDiagRound = rd;
         }
         // 键盘背后那层宿主默认是黑的，系统某些圆角/缝隙会漏出来：直角模式下给它铺上和键盘一样的底色
-        if (host && !KKB(@"GlassTopRound")) host.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+        if (host && !liquid && !KKB(@"GlassTopRound")) host.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
             return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.82 green:0.835 blue:0.86 alpha:1];
         }];
         ev.frame = panel.bounds; tint.frame = panel.bounds;
