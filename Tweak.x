@@ -1,4 +1,4 @@
-#define KKVERSION @"2.4.4"
+#define KKVERSION @"2.5.0"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -975,8 +975,13 @@ static void KKNoteToolbarShowing(BOOL unused) {
 
 static BOOL gMakeEmbedded;
 static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-";   // 下一个 KKToolbar 是嵌进候选栏下方的
-static CGFloat KKRowH(void) { return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40; }   // 按键风格：和字母键同一行距
-static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
+static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
+static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
+static CGFloat KKRowH(void) {
+    if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH;
+    return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40;   // 按键风格：和字母键同一行距
+}
+static NSInteger KKRowCount(void) { if (KKSharedMode()) return 1; NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
 @implementation KKToolbar
 - (instancetype)init {
@@ -1018,7 +1023,7 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
     return CGSizeMake(UIViewNoIntrinsicMetric, KKRowH() * KKRowCount() + 4);
 }
 - (NSString *)currentSig {
-    return [NSString stringWithFormat:@"%@|%@|%@|%@|%d|%.0f|%ld", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden, self.bounds.size.width, (long)gPrefsGen];
+    return [NSString stringWithFormat:@"%@|%@|%@|%@|%d|%.0f|%ld", [KKA(@"ToolbarItems") componentsJoinedByString:@","], KKP(@"ToolbarRows"), KKP(@"ToolbarLabels"), KKP(@"ToolbarStyle"), gToolbarHidden, self.bounds.size.width, (long)gPrefsGen + (long)(KKRowH() * 1000)];
 }
 - (void)rebuild {
     self.sig = [self currentSig];
@@ -1039,7 +1044,7 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
-        CGFloat bh = pill ? 42 : KKRowH() - 8, by = (KKRowH() - bh) / 2;
+        CGFloat bh = pill ? MIN(42, KKRowH() - 8) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
         BOOL even = pill && !label && to > from;
         CGFloat ew = 0;
         if (even) {
@@ -1093,7 +1098,7 @@ static void KKApplyToolbarVisibility(void) {
 
 static const void *kKKToolbarKey = &kKKToolbarKey;
 
-static BOOL KKEmbedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
+static BOOL KKEmbedMode(void) { NSInteger p = [KKP(@"ToolbarPos") integerValue]; return p == 0 || p == 2; }   // 0 和候选栏共用 2 候选栏下方
 static BOOL KKToolbarWanted(UIResponder *r) {
     if (!r || !KKOn() || !KKB(@"ToolbarEnabled") || gSB) return NO;
     if ([r respondsToSelector:@selector(isSecureTextEntry)] && ((BOOL (*)(id, SEL))objc_msgSend)(r, @selector(isSecureTextEntry))) return NO;
@@ -1206,8 +1211,40 @@ static BOOL KKAssistExpanded(UIView *av, UIView *tb) {
     }
     return NO;
 }
+static BOOL KKComposing(void) {
+    UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
+    if ([impl respondsToSelector:@selector(hasMarkedText)]) return ((BOOL (*)(id, SEL))objc_msgSend)(impl, @selector(hasMarkedText));
+    return NO;
+}
+static BOOL gLastComposing, gLastExpanded;
+// 和候选栏共用：没在打字时工具栏盖住候选栏那块，一打字就让给拼音和候选词
+static void KKLayoutShared(UIView *av) {
+    KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
+    id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
+    CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
+    BOOL wanted = KKEmbedWanted() && H >= 30;
+    BOOL composing = KKComposing();
+    BOOL expanded = wanted ? KKAssistExpanded(av, tb) : NO;
+    gLastComposing = composing; gLastExpanded = expanded;
+    BOOL show = wanted && !composing && !expanded;
+    for (UIView *sv in av.subviews) if (sv != tb && sv != bd) sv.alpha = show ? 0 : 1;
+    gDiagAV = [NSString stringWithFormat:@"共用 H%.0f 想要%d 组字%d 展开%d", H, wanted, composing, expanded];
+    if (!show) { tb.hidden = YES; return; }
+    if (fabs(gSharedRowH - H) > 0.5) { gSharedRowH = H; [tb setNeedsLayout]; }
+    if (!tb) {
+        gMakeEmbedded = YES;
+        tb = [KKToolbar new];
+        gMakeEmbedded = NO;
+        objc_setAssociatedObject(av, kKKEmbedKey, tb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (tb.superview != av) [av addSubview:tb];
+    tb.hidden = NO;
+    tb.frame = CGRectMake(0, 0, W, H);
+    [av bringSubviewToFront:tb];
+}
 static void KKLayoutEmbedded(UIView *av) {
     gAV = av;
+    if (KKSharedMode()) { KKLayoutShared(av); return; }
     KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
     CGFloat extra = KKEmbedWanted() ? KKEmbedH() : 0;
     CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
@@ -1309,8 +1346,14 @@ static void KKNudgeHeight(CGFloat delta) {
     } @catch (NSException *e) {}
 }
 static void KKUpdateIdle(void) {
-    // 展开候选时工具栏让开（展开不一定触发重新排版，这里顺手看一眼）
     UIView *av = gAV;
+    if (KKSharedMode()) {
+        if (!av.window) return;
+        KKToolbar *tb0 = objc_getAssociatedObject(av, kKKEmbedKey);
+        if (KKComposing() != gLastComposing || KKAssistExpanded(av, tb0) != gLastExpanded) [av setNeedsLayout];
+        return;
+    }
+    // 展开候选时工具栏让开（展开不一定触发重新排版，这里顺手看一眼）
     if (av.window) {
         KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
         if (tb && KKAssistExpanded(av, tb) != tb.hidden) [av setNeedsLayout];
@@ -1356,7 +1399,7 @@ static void KKUpdateIdle(void) {
 %hook UISystemInputAssistantViewController
 - (double)preferredHeightForTraitCollection:(id)tc {
     double h = %orig;
-    if (h > 0 && KKEmbedWanted()) {
+    if (h > 0 && !KKSharedMode() && KKEmbedWanted()) {
         gDbgEmbH++;
         return gIdleCollapsed ? KKEmbedH() : h + KKEmbedH();
     }

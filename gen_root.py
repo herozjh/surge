@@ -88,7 +88,7 @@ save('Toolbar','顶栏')
 # ---------------- 布局 ----------------
 page()
 g('顶栏布局','按钮多于一屏时左右滑动查看。')
-lst('ToolbarPos','位置',['候选栏下方','键盘上方'],[0,1],0,'rectangle.split.1x2','34C759')
+lst('ToolbarPos','位置',['和候选栏共用','候选栏下方','键盘上方'],[0,2,1],0,'rectangle.split.1x2','34C759')
 sw('CandAutoHide','没打字时收起候选栏',True,'rectangle.compress.vertical','FF9500')
 lst('CandFont','候选词字体',['系统','苹方 中粗','苹方 细','宋体','苹方 粗'],[0,1,2,3,4],1,'textformat.alt','007AFF')
 lst('CandSize','候选词字号',['默认','17','19','21','23'],[0,17,19,21,23],0,'textformat.size','5856D6')

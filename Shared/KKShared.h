@@ -167,7 +167,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"ToolbarEnabled": @YES,
             @"ToolbarRows": @1,
             @"ToolbarLabels": @NO,
-            @"ToolbarPos": @0,             // 0 候选栏下方（嵌进键盘） 1 键盘上方（附件栏）
+            @"ToolbarPos": @0,             // 0 和候选栏共用 2 候选栏下方 1 键盘上方（附件栏）
             @"ToolbarInWeb": @NO,
             @"HideWebBar": @YES,
             @"CandAutoHide": @YES,
