@@ -154,7 +154,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"ButtonAnim": @YES,
             // 外观
             @"Glass": @YES,
-            @"KeyRound": @YES,             // 圆角：按键 + 键盘顶部
+            @"KeyRound": @YES,             // 按键圆角
             @"Style26": @NO,               // iOS 26 风格
             @"GlassMenu": @YES,
             @"TextureKeys": @NO,

@@ -1,4 +1,4 @@
-#define KKVERSION @"2.6.0"
+#define KKVERSION @"2.6.1"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -150,7 +150,7 @@ static double KKD(NSString *k) { return [KKP(k) doubleValue]; }
 static NSString *KKS(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSString.class] ? v : @""; }
 static NSArray *KKA(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSArray.class] ? v : @[]; }
 static BOOL KKOn(void) { return KKB(@"Enabled"); }
-static BOOL KKTopRound(void) { return KKB(@"KeyRound") || KKB(@"Style26"); }   // 一个「圆角」开关：按键和键盘顶部一起圆
+static BOOL KKTopRound(void) { return KKB(@"GlassTopRound") || KKB(@"Style26"); }   // 键盘顶部圆角（和按键圆角分开）
 static BOOL KKTopRound(void);
 static CGFloat KKBtnIcon(void);
 static CGFloat KKBtnH(void);
