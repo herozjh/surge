@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.2"
+#define KKVERSION @"2.7.3"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1803,6 +1803,17 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             NSString *cfg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", fn ? @"Func" : @"Char", LD26])) : nil;
             if (cbg) bg = cbg;
             if (cfg) { t.symbolStyle.textColor = cfg; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = cfg; for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = cfg; }
+            // 按键图是画在不透明底上的：半透明色会变成黑色，这里先和键盘底色混成不透明色
+            {
+                NSString *in = [[bg stringByReplacingOccurrencesOfString:@"rgba(" withString:@""] stringByReplacingOccurrencesOfString:@")" withString:@""];
+                NSArray *pc = [in componentsSeparatedByString:@","];
+                if (pc.count == 4) {
+                    double a = [pc[3] doubleValue], base[3] = {light26 ? 208 : 40, light26 ? 211 : 40, light26 ? 217 : 44};
+                    int rgb[3];
+                    for (int i = 0; i < 3; i++) rgb[i] = (int)lround([pc[i] doubleValue] * a + base[i] * (1 - a));
+                    bg = [NSString stringWithFormat:@"rgba(%d,%d,%d,1.000000)", rgb[0], rgb[1], rgb[2]];
+                }
+            }
             UIKBGradient *g = [%c(UIKBGradient) gradientWithFlatColor:bg];
             if (g) { t.backgroundGradient = g; if (t.layeredBackgroundGradient) t.layeredBackgroundGradient = g; }
             NSMutableArray *keep = [NSMutableArray array];
