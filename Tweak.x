@@ -81,6 +81,8 @@
 @end
 @interface TUISystemInputAssistantView : UIView
 @end
+@interface UIInputViewSet : NSObject
+@end
 @interface UIKBInputBackdropView : UIView
 @end
 
@@ -1179,6 +1181,20 @@ static void KKLayoutEmbedded(UIView *av) {
     [av bringSubviewToFront:tb];
 }
 
+%group InputSet
+%hook UIInputViewSet
+// 所有输入附件栏最后都汇总到这里：网页输入框的「完成」条（WebKit 自带的或浏览器自己加的）在这里拿掉
+- (id)initWithInputView:(id)iv accessoryView:(id)acc assistantView:(id)asv isKeyboard:(BOOL)kb {
+    if (acc && KKOn() && KKEmbedMode() && KKB(@"HideWebBar")) {
+        UIResponder *r = KKInputResponder();
+        Class wk = objc_getClass("WKContentView");
+        if ((wk && [r isKindOfClass:wk]) || [NSStringFromClass([acc class]) containsString:@"FormAccessory"]) acc = nil;
+    }
+    return %orig(iv, acc, asv, kb);
+}
+%end
+%end
+
 %group Assist
 %hook UISystemInputAssistantViewController
 - (double)preferredHeightForTraitCollection:(id)tc {
@@ -1635,9 +1651,12 @@ static const void *kKKPanelKey = &kKKPanelKey;
             int guard = 0;
             while (q.count && guard++ < 200 && !appAcc) {
                 UIView *v = q.firstObject; [q removeObjectAtIndex:0];
-                if (v.hidden || v.alpha < 0.05 || [self isDescendantOfView:v] || [v isDescendantOfView:self]) { if (!v.hidden && [self isDescendantOfView:v]) [q addObjectsFromArray:v.subviews]; continue; }
-                CGRect f = [v convertRect:v.bounds toView:nil];
-                if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) appAcc = YES;
+                if (v.hidden || v.alpha < 0.05 || [v isDescendantOfView:self]) continue;
+                if (![self isDescendantOfView:v]) {
+                    CGRect f = [v convertRect:v.bounds toView:nil];
+                    if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; break; }
+                }
+                [q addObjectsFromArray:v.subviews];   // 附件栏常包在一个大容器里，要往里找
             }
         }
         BOOL joined = (gToolbarShowing && !gToolbarHidden) || appAcc;
@@ -1711,6 +1730,7 @@ static void KKReloadIfStale(void) {
         Class tav = objc_getClass("TUISystemInputAssistantView");
         if (!tav) { [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/TextInputUI.framework"] load]; tav = objc_getClass("TUISystemInputAssistantView"); }
         if (tav && objc_getClass("UISystemInputAssistantViewController")) %init(Assist, TUISystemInputAssistantView = tav);
+        if (objc_getClass("UIInputViewSet")) %init(InputSet);
         // 键盘弹出时候选栏高度没算上（App 先弹键盘后设焦点）：等弹完补算一次，每个输入框只补一次
         [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
