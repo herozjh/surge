@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.6"
+#define KKVERSION @"2.7.7"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1249,7 +1249,7 @@ static void KKLayoutShared(UIView *av) {
     tb.hidden = NO;
     tb.frame = CGRectMake(0, 0, W, H);
     // 顶部圆角打开时，候选栏这块跟着键盘面板一起切成同样的圆角
-    BOOL round = KKTopRound() && KKB(@"Glass") && !KKB(@"Style26");   // iOS 26 风格由整张卡片负责圆角
+    BOOL round = KKTopRound() && KKB(@"Glass") && !YES;   // iOS 26 卡片由整张面板负责圆角
     av.layer.cornerRadius = round ? 22 : 0;
     av.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     av.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1898,8 +1898,8 @@ static const void *kKKPanelKey = &kKKPanelKey;
     %orig;
     self.clipsToBounds = NO;
     UIView *panel = objc_getAssociatedObject(self, kKKPanelKey);
-    BOOL glass = KKOn() && KKB(@"Glass");
-    BOOL s26 = KKOn() && KKB(@"Style26");
+    BOOL glass = KKOn() && (KKB(@"Glass") || YES);   // iOS 26 风格面板常开
+    BOOL s26 = KKOn() && YES;   // iOS 26 悬浮卡片风格常开（两边留白是正常外观）
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     NSString *bgHex = (KKOn() && KKB(@"ColorsEnabled")) ? KKS(dark ? @"KbBgD" : @"KbBgL") : @"";
     UIColor *bg = KKHexColor(bgHex);
