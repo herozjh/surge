@@ -1048,7 +1048,7 @@ static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerVa
     CGFloat w = self.bounds.size.width;
     if (self.panel) {
         // 顶部圆角、底部直角，向下多盖 2pt，和键盘面板拼成一整块
-        self.panel.frame = CGRectMake(4, 0, w - 8, self.bounds.size.height + 2);
+        self.panel.frame = CGRectMake(0, 0, w, self.bounds.size.height + 2);
         self.panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         self.panel.layer.cornerRadius = 22;
         KKStyleGlassTint([self.panel.contentView viewWithTag:2], self.traitCollection);
@@ -1168,7 +1168,10 @@ static void KKLayoutEmbedded(UIView *av) {
     for (UIView *sv in av.subviews) {
         if (sv == tb || sv == bd) continue;
         CGRect f = sv.frame;
-        if (CGRectGetMaxY(f) > base + 0.5) { f.size.height = MAX(0, base - f.origin.y); sv.frame = f; }
+        if (f.size.height >= H - 1) f.size.height = base;                       // 撑满的：压回原高
+        else f.origin.y = MAX(0, f.origin.y - extra / 2);                         // 系统按新高度垂直居中了：挪回上面
+        if (CGRectGetMaxY(f) > base + 0.5) f.size.height = MAX(0, base - f.origin.y);
+        sv.frame = f;
     }
     tb.frame = CGRectMake(0, base, W, extra);
     [av bringSubviewToFront:tb];
@@ -1619,8 +1622,11 @@ static const void *kKKPanelKey = &kKKPanelKey;
     ev.hidden = !glass;
     if (glass) {
         // 整块圆角玻璃：上方有工具栏时顶部直角接上去，底部贴屏幕边
-        BOOL joined = gToolbarShowing && !gToolbarHidden;
-        panel.frame = CGRectMake(4, joined ? -1 : 0, b.size.width - 8, b.size.height + (joined ? 1 : 0) + 40);
+        // App 自己的输入附件栏（比如 Safari 的「完成」条）在上面时也直接接上去，不留圆角缺口
+        UIResponder *ir = KKInputResponder();
+        BOOL appAcc = ir.inputAccessoryView != nil && ![ir.inputAccessoryView isKindOfClass:KKToolbar.class];
+        BOOL joined = (gToolbarShowing && !gToolbarHidden) || appAcc;
+        panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         panel.layer.cornerRadius = joined ? 0 : 22;
         ev.frame = panel.bounds; tint.frame = panel.bounds;
