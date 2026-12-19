@@ -1599,15 +1599,26 @@ static const void *kKKPanelKey = &kKKPanelKey;
 
 #pragma mark - 初始化
 
+static NSString *gEmbedSig;
+static NSString *KKEmbedSig(void) { return [NSString stringWithFormat:@"%@|%@|%@|%@", KKP(@"ToolbarPos"), KKP(@"ToolbarEnabled"), KKP(@"ToolbarRows"), KKP(@"Enabled")]; }
 static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef ui) {
     NSString *oldLook = gLookSig;
+    BOOL fromNotify = (n != NULL);
     KKLoadPrefs();
     gPrefsGen++;
     if (![oldLook isEqualToString:gLookSig]) dispatch_async(dispatch_get_main_queue(), ^{ @try { [[%c(UIKeyboardCache) sharedInstance] purge]; } @catch (NSException *e) {} });
     dispatch_async(dispatch_get_main_queue(), ^{
         for (KKToolbar *t in gToolbars.allObjects) [t setNeedsLayout];
         for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
-        if (KKEmbedMode()) [KKFirstResponder() reloadInputViews];   // 候选栏高度要重新算
+    });
+    // 候选栏高度只在「位置/开关/行数」真的变了、而且是设置页发来的通知时才重算；
+    // 键盘弹出时的镜像复查绝不 reload，否则键盘会被打断弹不出来
+    NSString *sig = KKEmbedSig();
+    BOOL changed = gEmbedSig && ![gEmbedSig isEqualToString:sig];
+    gEmbedSig = sig;
+    if (changed && fromNotify) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIResponder *fr = KKFirstResponder();
+        if (fr) [fr reloadInputViews];
     });
 }
 
@@ -1625,6 +1636,7 @@ static void KKReloadIfStale(void) {
         gSB = [bid isEqualToString:@"com.apple.springboard"];
         gUnsandboxed = gSB || [bid isEqualToString:@"com.apple.Preferences"];
         KKLoadPrefs();
+        gEmbedSig = KKEmbedSig();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, KKPrefsChanged, CFSTR(KKNOTIFY), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
         %init(App);
         %init(Swipe);
