@@ -1,4 +1,4 @@
-#define KKVERSION @"2.5.5"
+#define KKVERSION @"2.5.6"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1048,6 +1048,7 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 7
         NSUInteger from = i * per, to = MIN(items.count, from + per);
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
+        if (self.embedded && KKB(@"GlassTopRound") && KKB(@"Glass")) side = 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
         CGFloat bh = pill ? MIN(KKBtnH(), KKRowH() - (KKSharedMode() ? 4 : 8)) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
         BOOL even = pill && !label && to > from;
@@ -1245,6 +1246,12 @@ static void KKLayoutShared(UIView *av) {
     if (tb.superview != av) [av addSubview:tb];
     tb.hidden = NO;
     tb.frame = CGRectMake(0, 0, W, H);
+    // 顶部圆角打开时，候选栏这块跟着键盘面板一起切成同样的圆角
+    BOOL round = KKB(@"GlassTopRound") && KKB(@"Glass");
+    av.layer.cornerRadius = round ? 22 : 0;
+    av.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    av.layer.cornerCurve = kCACornerCurveContinuous;
+    av.clipsToBounds = round;
     [av bringSubviewToFront:tb];
 }
 static void KKLayoutEmbedded(UIView *av) {
