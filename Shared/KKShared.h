@@ -156,6 +156,8 @@ static inline NSDictionary *KKDefaults(void) {
             @"Glass": @YES,
             @"KeyRound": @YES,             // 按键圆角
             @"Style26": @NO,
+            @"ThemeCharAlpha": @100,       // 主题字符键浓度 %
+            @"ThemeFuncAlpha": @100,       // 主题功能键浓度 %
             @"Theme": @0,                  // 内置主题 0 默认               // iOS 26 风格
             @"GlassMenu": @YES,
             @"TextureKeys": @NO,

@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.0"
+#define KKVERSION @"2.7.1"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -138,7 +138,7 @@ static void KKLoadPrefs(void) {
     [m addEntriesFromDictionary:d ?: @{}];
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
-    for (NSString *k in @[@"Enabled", @"Theme", @"Style26", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
+    for (NSString *k in @[@"Enabled", @"Theme", @"ThemeCharAlpha", @"ThemeFuncAlpha", @"Style26", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     gLookSig = [NSString stringWithFormat:@"kk%lx", (unsigned long)sig.hash];
@@ -1786,6 +1786,14 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             if (th > 0 && th < (NSInteger)themes.count) {
                 NSArray *tc = themes[th]; NSInteger o = light26 ? 0 : 3;
                 bg = tc[o + (fn ? 1 : 0)];
+                // 微调：按键浓度（透明度倍数）
+                double mul = KKD(fn ? @"ThemeFuncAlpha" : @"ThemeCharAlpha") / 100.0;
+                if (mul <= 0) mul = 1;
+                NSRange rc = [bg rangeOfString:@"," options:NSBackwardsSearch];
+                if (rc.location != NSNotFound) {
+                    double a = [[bg substringFromIndex:rc.location + 1] doubleValue] * mul;
+                    bg = [NSString stringWithFormat:@"%@,%f)", [bg substringToIndex:rc.location], MIN(MAX(a, 0.02), 1.0)];
+                }
                 NSString *tf = tc[o + 2];
                 t.symbolStyle.textColor = tf; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = tf;
                 for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = tf;
