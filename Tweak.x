@@ -1,4 +1,4 @@
-#define KKVERSION @"2.4.2"
+#define KKVERSION @"2.4.3"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1201,7 +1201,7 @@ static BOOL KKAssistExpanded(UIView *av, UIView *tb) {
         if (v == tb || v.hidden || v.alpha < 0.05) continue;
         NSString *cn = NSStringFromClass(v.class);
         if ([cn hasPrefix:@"UIKBKey"] || [cn isEqualToString:@"UIKeyboardLayoutStar"]) continue;   // 按键那一大坨不用看
-        if ([cn containsString:@"Candidate"] && v.bounds.size.height > 100 && v.bounds.size.width > 150) return YES;
+        if ([cn containsString:@"Candidate"] && v.bounds.size.height > 180 && v.bounds.size.width > 150) return YES;
         [q addObjectsFromArray:v.subviews];
     }
     return NO;
