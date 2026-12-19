@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.7"
+#define KKVERSION @"2.7.8"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -979,7 +979,7 @@ static void KKNoteToolbarShowing(BOOL unused) {
 @end
 
 static BOOL gMakeEmbedded;
-static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";   // 下一个 KKToolbar 是嵌进候选栏下方的
+static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无", *gDiagKeyColor = @"-";   // 下一个 KKToolbar 是嵌进候选栏下方的
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static CGFloat KKRowH(void) {
@@ -1776,12 +1776,12 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             static NSArray *themes; static dispatch_once_t once;
             dispatch_once(&once, ^{ themes = @[
                 @[],
-                @[@"rgba(225,250,240,0.850000)", @"rgba(160,225,200,0.550000)", @"rgba(20,80,60,1.000000)", @"rgba(90,205,165,0.900000)", @"rgba(60,150,120,0.900000)", @"rgba(200,255,235,1.000000)"],   // 薄荷
-                @[@"rgba(240,232,255,0.850000)", @"rgba(190,170,240,0.550000)", @"rgba(70,40,130,1.000000)", @"rgba(155,125,255,0.900000)", @"rgba(115,88,205,0.900000)", @"rgba(232,218,255,1.000000)"],   // 暮光
-                @[@"rgba(255,236,242,0.880000)", @"rgba(245,180,200,0.550000)", @"rgba(140,40,80,1.000000)", @"rgba(255,145,185,0.900000)", @"rgba(212,102,142,0.900000)", @"rgba(255,222,236,1.000000)"],   // 樱粉
-                @[@"rgba(230,242,255,0.880000)", @"rgba(160,200,245,0.550000)", @"rgba(20,60,120,1.000000)", @"rgba(105,172,255,0.900000)", @"rgba(72,132,212,0.900000)", @"rgba(218,236,255,1.000000)"],   // 海蓝
-                @[@"rgba(250,242,230,0.900000)", @"rgba(215,190,160,0.600000)", @"rgba(90,60,35,1.000000)", @"rgba(212,178,138,0.920000)", @"rgba(172,142,106,0.920000)", @"rgba(250,236,216,1.000000)"],   // 奶咖
-                @[@"rgba(60,60,66,0.850000)", @"rgba(30,30,34,0.700000)", @"rgba(255,255,255,1.000000)", @"rgba(72,72,78,0.900000)", @"rgba(42,42,46,0.900000)", @"rgba(255,255,255,1.000000)"]];   // 墨黑
+                @[@"rgba(225,250,240,0.850000)", @"rgba(160,225,200,0.550000)", @"rgba(20,80,60,1.000000)", @"rgba(90,205,165,1.000000)", @"rgba(60,150,120,1.000000)", @"rgba(200,255,235,1.000000)"],   // 薄荷
+                @[@"rgba(240,232,255,0.850000)", @"rgba(190,170,240,0.550000)", @"rgba(70,40,130,1.000000)", @"rgba(155,125,255,1.000000)", @"rgba(115,88,205,1.000000)", @"rgba(232,218,255,1.000000)"],   // 暮光
+                @[@"rgba(255,236,242,0.880000)", @"rgba(245,180,200,0.550000)", @"rgba(140,40,80,1.000000)", @"rgba(255,145,185,1.000000)", @"rgba(212,102,142,1.000000)", @"rgba(255,222,236,1.000000)"],   // 樱粉
+                @[@"rgba(230,242,255,0.880000)", @"rgba(160,200,245,0.550000)", @"rgba(20,60,120,1.000000)", @"rgba(105,172,255,1.000000)", @"rgba(72,132,212,1.000000)", @"rgba(218,236,255,1.000000)"],   // 海蓝
+                @[@"rgba(250,242,230,0.900000)", @"rgba(215,190,160,0.600000)", @"rgba(90,60,35,1.000000)", @"rgba(212,178,138,1.000000)", @"rgba(172,142,106,1.000000)", @"rgba(250,236,216,1.000000)"],   // 奶咖
+                @[@"rgba(60,60,66,0.850000)", @"rgba(30,30,34,0.700000)", @"rgba(255,255,255,1.000000)", @"rgba(72,72,78,1.000000)", @"rgba(42,42,46,1.000000)", @"rgba(255,255,255,1.000000)"]];   // 墨黑
             });
             if (th > 0 && th < (NSInteger)themes.count) {
                 NSArray *tc = themes[th]; NSInteger o = light26 ? 0 : 3;
@@ -1807,7 +1807,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             {
                 NSString *in = [[bg stringByReplacingOccurrencesOfString:@"rgba(" withString:@""] stringByReplacingOccurrencesOfString:@")" withString:@""];
                 NSArray *pc = [in componentsSeparatedByString:@","];
-                if (pc.count == 4) {
+                if (pc.count == 4 && [pc[3] doubleValue] < 0.999) {
                     double a = [pc[3] doubleValue], base[3] = {light26 ? 208 : 44, light26 ? 211 : 44, light26 ? 217 : 50};
                     int rgb[3];
                     for (int i = 0; i < 3; i++) rgb[i] = (int)lround([pc[i] doubleValue] * a + base[i] * (1 - a));
@@ -1822,7 +1822,8 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             for (id e in keep) [t addRenderEffect:e];
             id ee = [%c(UIKBEdgeEffect) effectWithColor:(light26 ? @"rgba(255,255,255,0.700000)" : @"rgba(255,255,255,0.180000)") edges:15 inset:0 weight:0.5];
             if (ee) [t addRenderEffect:ee];
-            if ([t respondsToSelector:@selector(hashString)]) t.hashString = [NSString stringWithFormat:@"%@|%@", t.hashString ?: @"", gLookSig];
+            gDiagKeyColor = bg;  // 诊断：记录最终按键色
+        if ([t respondsToSelector:@selector(hashString)]) t.hashString = [NSString stringWithFormat:@"%@|%@", t.hashString ?: @"", gLookSig];
         } @catch (NSException *e) {}
         return;
     }
@@ -2100,7 +2101,7 @@ static void KKReloadIfStale(void) {
             if (!KKB(@"Debug") || gSB) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *ver = [[NSBundle bundleWithPath:@"/Library/PreferenceBundles/KeyKitPrefs.bundle"] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@\n圆角: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD, gDiagRound]);
+                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@\n圆角: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, [NSString stringWithFormat:@"%@ 键%@", gDiagBD, gDiagKeyColor], gDiagRound]);
                 (void)ver;
             });
         }];
