@@ -1,4 +1,4 @@
-#define KKVERSION @"2.6.4"
+#define KKVERSION @"2.7.0"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -138,7 +138,7 @@ static void KKLoadPrefs(void) {
     [m addEntriesFromDictionary:d ?: @{}];
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
-    for (NSString *k in @[@"Enabled", @"Style26", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
+    for (NSString *k in @[@"Enabled", @"Theme", @"Style26", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     gLookSig = [NSString stringWithFormat:@"kk%lx", (unsigned long)sig.hash];
@@ -1771,6 +1771,25 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             BOOL fn = KKIsFuncKey(key, kp);
             NSString *bg = light26 ? (fn ? @"rgba(255,255,255,0.420000)" : @"rgba(255,255,255,0.780000)")
                                    : (fn ? @"rgba(255,255,255,0.080000)" : @"rgba(255,255,255,0.170000)");
+            // 内置主题：字符键 / 功能键 / 文字，浅色和深色各一套
+            NSInteger th = [KKP(@"Theme") integerValue];
+            static NSArray *themes; static dispatch_once_t once;
+            dispatch_once(&once, ^{ themes = @[
+                @[],
+                @[@"rgba(225,250,240,0.850000)", @"rgba(160,225,200,0.550000)", @"rgba(20,80,60,1.000000)", @"rgba(80,200,160,0.220000)", @"rgba(80,200,160,0.120000)", @"rgba(190,255,225,1.000000)"],   // 薄荷
+                @[@"rgba(240,232,255,0.850000)", @"rgba(190,170,240,0.550000)", @"rgba(70,40,130,1.000000)", @"rgba(150,120,255,0.240000)", @"rgba(150,120,255,0.120000)", @"rgba(225,210,255,1.000000)"],   // 暮光
+                @[@"rgba(255,236,242,0.880000)", @"rgba(245,180,200,0.550000)", @"rgba(140,40,80,1.000000)", @"rgba(255,130,170,0.220000)", @"rgba(255,130,170,0.120000)", @"rgba(255,215,230,1.000000)"],   // 樱粉
+                @[@"rgba(230,242,255,0.880000)", @"rgba(160,200,245,0.550000)", @"rgba(20,60,120,1.000000)", @"rgba(80,150,255,0.220000)", @"rgba(80,150,255,0.120000)", @"rgba(205,228,255,1.000000)"],   // 海蓝
+                @[@"rgba(250,242,230,0.900000)", @"rgba(215,190,160,0.600000)", @"rgba(90,60,35,1.000000)", @"rgba(200,160,120,0.220000)", @"rgba(200,160,120,0.120000)", @"rgba(245,225,200,1.000000)"],   // 奶咖
+                @[@"rgba(60,60,66,0.850000)", @"rgba(30,30,34,0.700000)", @"rgba(255,255,255,1.000000)", @"rgba(255,255,255,0.100000)", @"rgba(255,255,255,0.050000)", @"rgba(255,255,255,1.000000)"]];   // 墨黑
+            });
+            if (th > 0 && th < (NSInteger)themes.count) {
+                NSArray *tc = themes[th]; NSInteger o = light26 ? 0 : 3;
+                bg = tc[o + (fn ? 1 : 0)];
+                NSString *tf = tc[o + 2];
+                t.symbolStyle.textColor = tf; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = tf;
+                for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = tf;
+            }
             NSString *LD26 = light26 ? @"L" : @"D";
             NSString *cbg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", fn ? @"Func" : @"Char", LD26])) : nil;
             NSString *cfg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", fn ? @"Func" : @"Char", LD26])) : nil;
