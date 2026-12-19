@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.9"
+#define KKVERSION @"2.8.0"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -46,6 +46,9 @@
 @interface UIKBGradient : NSObject
 + (id)gradientWithFlatColor:(NSString *)c;
 @end
+@interface UIKBColorGradient : UIKBGradient
++ (id)gradientWithUIColor:(UIColor *)c;
+@end
 @interface UIKBShadowEffect : NSObject
 + (id)effectWithColor:(NSString *)c offset:(CGSize)o insets:(UIEdgeInsets)i weight:(double)w;
 @end
@@ -63,6 +66,10 @@
 @property (nonatomic, retain) NSArray *secondarySymbolStyles;
 @property (nonatomic, retain) NSString *hashString;
 @property (nonatomic, readonly) NSArray *renderEffects;
+@property (nonatomic, retain) UIKBRenderTraits *variantTraits;
+@property (nonatomic, retain) UIKBRenderTraits *highlightedVariantTraits;
+@property (nonatomic) float forceOpacity;
+@property (nonatomic) BOOL controlOpacities;
 - (id)geometry;
 - (void)removeAllRenderEffects;
 - (void)addRenderEffect:(id)e;
@@ -979,7 +986,7 @@ static void KKNoteToolbarShowing(BOOL unused) {
 @end
 
 static BOOL gMakeEmbedded;
-static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无", *gDiagKeyColor = @"-";   // 下一个 KKToolbar 是嵌进候选栏下方的
+static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无", *gDiagKeyColor = @"-", *gDiagGradOK = @"-";   // 下一个 KKToolbar 是嵌进候选栏下方的
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static CGFloat KKRowH(void) {
@@ -1762,6 +1769,37 @@ static BOOL KKIsFuncKey(UIKBTree *key, UIKBTree *kp) {
     return NO;
 }
 
+// 生成按键渐变：优先用 UIKBColorGradient(UIColor)，绕开 gradientWithFlatColor 的字符串解析
+static UIKBGradient *KKKeyGradient(NSString *rgbaStr) {
+    UIColor *c = KKHexColor(rgbaStr);   // 支持 #RRGGBBAA
+    if (!c) {
+        // rgba(...) 字符串自行解析成 UIColor
+        NSString *in = [[rgbaStr stringByReplacingOccurrencesOfString:@"rgba(" withString:@""] stringByReplacingOccurrencesOfString:@")" withString:@""];
+        NSArray *pc = [in componentsSeparatedByString:@","];
+        if (pc.count == 4) c = [UIColor colorWithRed:[pc[0] doubleValue]/255.0 green:[pc[1] doubleValue]/255.0 blue:[pc[2] doubleValue]/255.0 alpha:[pc[3] doubleValue]];
+    }
+    if (!c) return nil;
+    Class cgClass = objc_getClass("UIKBColorGradient");
+    if (cgClass && [cgClass respondsToSelector:@selector(gradientWithUIColor:)]) {
+        UIKBGradient *g = [cgClass gradientWithUIColor:c];
+        if (g) return g;
+    }
+    return [%c(UIKBGradient) gradientWithFlatColor:rgbaStr];
+}
+
+// 递归给 traits 及其所有变体上色（iOS15 按键可能用 variantTraits 渲染）
+static void KKColorTraitsTree(UIKBRenderTraits *t, UIKBGradient *g, NSMutableSet *seen) {
+    if (!t || [seen containsObject:t]) return;
+    [seen addObject:t];
+    t.backgroundGradient = g;
+    if ([t respondsToSelector:@selector(setLayeredBackgroundGradient:)]) t.layeredBackgroundGradient = g;
+    if ([t respondsToSelector:@selector(setForceOpacity:)]) [(id)t setForceOpacity:YES];
+    if ([t respondsToSelector:@selector(setControlOpacities:)]) [t setControlOpacities:NO];
+    if ([t respondsToSelector:@selector(setHashString:)]) t.hashString = [NSString stringWithFormat:@"%@|kk%lx", t.hashString ?: @"", (unsigned long)g.hash];
+    if ([t respondsToSelector:@selector(variantTraits)]) KKColorTraitsTree([t variantTraits], g, seen);
+    if ([t respondsToSelector:@selector(highlightedVariantTraits)]) KKColorTraitsTree([t highlightedVariantTraits], g, seen);
+}
+
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !KKOn()) return;
     if (YES) {   // iOS 26 按键风格常开（内置主题依赖这个风格）；悬浮卡片另由 Style26 控制
@@ -1815,8 +1853,9 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                     bg = [NSString stringWithFormat:@"rgba(%d,%d,%d,1.000000)", rgb[0], rgb[1], rgb[2]];
                 }
             }
-            UIKBGradient *g = [%c(UIKBGradient) gradientWithFlatColor:bg];
-            if (g) { t.backgroundGradient = g; if (t.layeredBackgroundGradient) t.layeredBackgroundGradient = g; }
+            UIKBGradient *g = KKKeyGradient(bg);
+            gDiagGradOK = g ? @"有" : @"nil";
+            if (g) KKColorTraitsTree(t, g, [NSMutableSet set]);
             NSMutableArray *keep = [NSMutableArray array];
             for (id e in t.renderEffects ?: @[]) if (![e isKindOfClass:%c(UIKBShadowEffect)] && ![e isKindOfClass:%c(UIKBEdgeEffect)]) [keep addObject:e];
             [t removeAllRenderEffects];
@@ -2102,7 +2141,7 @@ static void KKReloadIfStale(void) {
             if (!KKB(@"Debug") || gSB) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *ver = [[NSBundle bundleWithPath:@"/Library/PreferenceBundles/KeyKitPrefs.bundle"] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@\n圆角: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, [NSString stringWithFormat:@"%@ 键%@", gDiagBD, gDiagKeyColor], gDiagRound]);
+                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@\n圆角: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, [NSString stringWithFormat:@"%@ 键%@ 渐变%@", gDiagBD, gDiagKeyColor, gDiagGradOK], gDiagRound]);
                 (void)ver;
             });
         }];
