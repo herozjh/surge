@@ -1,4 +1,4 @@
-#define KKVERSION @"2.4.1"
+#define KKVERSION @"2.4.2"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1151,6 +1151,9 @@ static UIView *KKToolbarFor(UIResponder *r) {
 // 思路：把系统候选栏（输入助理栏）加高一行，原有内容压回顶部，空出来的一行放工具栏
 static int gDbgEmbH, gDbgEmbL, gDbgEmbOK;
 static BOOL gIdleCollapsed;   // 没在打字：候选栏收起，只剩工具栏
+static BOOL gAutoHideBroken;  // 系统不跟着改高度：本次进程里放弃收起
+static BOOL gNeedRestore;
+static __weak UIView *gAV;
 static UIResponder *KKInputResponder(void) {
     // 微信等 App 里 sendAction 找第一响应者不一定准，先问系统键盘当前在给谁打字
     UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
@@ -1188,7 +1191,23 @@ static void KKSquashAssist(UIView *v, UIView *tb, id bd, CGFloat H, CGFloat base
         sv.frame = f;
     }
 }
+static BOOL KKAssistExpanded(UIView *av, UIView *tb) {
+    // 候选词展开成整页时，某个 *Candidate* 视图会变得很高（平时只有一行高）
+    UIView *root = av.window ?: av;
+    NSMutableArray *q = [root.subviews mutableCopy];
+    int guard = 0;
+    while (q.count && guard++ < 1500) {
+        UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        if (v == tb || v.hidden || v.alpha < 0.05) continue;
+        NSString *cn = NSStringFromClass(v.class);
+        if ([cn hasPrefix:@"UIKBKey"] || [cn isEqualToString:@"UIKeyboardLayoutStar"]) continue;   // 按键那一大坨不用看
+        if ([cn containsString:@"Candidate"] && v.bounds.size.height > 100 && v.bounds.size.width > 150) return YES;
+        [q addObjectsFromArray:v.subviews];
+    }
+    return NO;
+}
 static void KKLayoutEmbedded(UIView *av) {
+    gAV = av;
     KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
     CGFloat extra = KKEmbedWanted() ? KKEmbedH() : 0;
     CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
@@ -1208,22 +1227,7 @@ static void KKLayoutEmbedded(UIView *av) {
     }
     if (tb.superview != av) [av addSubview:tb];
     // 候选词展开成整页时（点了 ∨），工具栏让开
-    BOOL expanded = NO;
-    if (av.window) {
-        CGFloat avBottom = CGRectGetMaxY([av convertRect:av.bounds toView:nil]);
-        NSMutableArray *q = [av.window.subviews mutableCopy];
-        int guard = 0;
-        while (q.count && guard++ < 400) {
-            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
-            if (v.hidden || v.alpha < 0.05 || v == tb || [v isDescendantOfView:tb]) continue;
-            NSString *cn = NSStringFromClass(v.class);
-            if ([cn containsString:@"Candidate"]) {
-                CGRect f = [v convertRect:v.bounds toView:nil];
-                if (f.size.height > 120 && f.origin.y < avBottom) { expanded = YES; break; }
-            }
-            [q addObjectsFromArray:v.subviews];
-        }
-    }
+    BOOL expanded = KKAssistExpanded(av, tb);
     if (expanded) { tb.hidden = YES; return; }
     tb.hidden = NO;
     id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
@@ -1289,23 +1293,51 @@ static BOOL KKInCandidate(UIView *v) {
 }
 
 // 打字状态变了（有没有拼音在组字）：改候选栏高度
-static void KKUpdateIdle(void) {
-    BOOL want = KKOn() && KKB(@"CandAutoHide") && KKEmbedWanted();
-    BOOL composing = NO;
-    UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
-    if ([impl respondsToSelector:@selector(hasMarkedText)]) composing = ((BOOL (*)(id, SEL))objc_msgSend)(impl, @selector(hasMarkedText));
-    BOOL collapse = want && !composing;
-    if (collapse == gIdleCollapsed) return;
-    gIdleCollapsed = collapse;
+static id KKIWC(void) {
+    Class c = objc_getClass("UIInputWindowController");
+    if ([c respondsToSelector:@selector(sharedInputWindowController)]) return ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInputWindowController));
+    return nil;
+}
+static void KKNudgeHeight(CGFloat delta) {
     @try {
-        id iwc = nil;
-        Class c = objc_getClass("UIInputWindowController");
-        if ([c respondsToSelector:@selector(sharedInputWindowController)]) iwc = ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInputWindowController));
+        id iwc = KKIWC();
+        if ([iwc respondsToSelector:@selector(candidateBarWillChangeHeight:withDuration:)])
+            ((void (*)(id, SEL, double, double))objc_msgSend)(iwc, @selector(candidateBarWillChangeHeight:withDuration:), delta, 0.18);
         if ([iwc respondsToSelector:@selector(updateViewSizingConstraints)]) ((void (*)(id, SEL))objc_msgSend)(iwc, @selector(updateViewSizingConstraints));
-        if ([iwc respondsToSelector:@selector(updateViewConstraints)]) ((void (*)(id, SEL))objc_msgSend)(iwc, @selector(updateViewConstraints));
         UIView *v = [iwc respondsToSelector:@selector(view)] ? [iwc view] : nil;
         [v setNeedsLayout]; [v layoutIfNeeded];
     } @catch (NSException *e) {}
+}
+static void KKUpdateIdle(void) {
+    // 展开候选时工具栏让开（展开不一定触发重新排版，这里顺手看一眼）
+    UIView *av = gAV;
+    if (av.window) {
+        KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
+        if (tb && KKAssistExpanded(av, tb) != tb.hidden) [av setNeedsLayout];
+    }
+    BOOL composing = NO;
+    UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
+    if ([impl respondsToSelector:@selector(hasMarkedText)]) composing = ((BOOL (*)(id, SEL))objc_msgSend)(impl, @selector(hasMarkedText));
+    // 之前改高度失败卡住了：等不在组字时 reload 一次恢复
+    if (gNeedRestore && !composing) { gNeedRestore = NO; gIdleCollapsed = NO; [KKInputResponder() reloadInputViews]; return; }
+    BOOL want = KKOn() && KKB(@"CandAutoHide") && KKEmbedWanted() && !gAutoHideBroken;
+    BOOL collapse = want && !composing;
+    if (collapse == gIdleCollapsed) return;
+    CGFloat oldH = av.bounds.size.height;
+    gIdleCollapsed = collapse;
+    CGFloat expect = collapse ? KKEmbedH() : 0;   // 展开时不知道系统原高度，只检查变大了
+    KKNudgeHeight(collapse ? -(oldH - KKEmbedH()) : 45);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *a = gAV;
+        if (!a.window) return;
+        CGFloat h = a.bounds.size.height;
+        BOOL ok = collapse ? fabs(h - expect) < 2 : h > oldH + 10;
+        if (ok) return;
+        // 系统没跟着改：这次进程里不再收起；卡在收起状态的话等打完字恢复
+        gAutoHideBroken = YES;
+        if (!collapse) gNeedRestore = YES;
+        else gIdleCollapsed = NO;
+    });
 }
 
 %group CandFont
@@ -1872,7 +1904,7 @@ static void KKReloadIfStale(void) {
         static NSTimer *idleTimer;
         [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             [idleTimer invalidate];
-            if (!KKB(@"CandAutoHide") || !KKEmbedMode()) return;
+            if (!KKEmbedMode()) return;
             idleTimer = [NSTimer scheduledTimerWithTimeInterval:0.12 repeats:YES block:^(NSTimer *t) { KKUpdateIdle(); }];
             KKUpdateIdle();
         }];
@@ -1899,7 +1931,7 @@ static void KKReloadIfStale(void) {
             if (!KKB(@"Debug") || gSB) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *ver = [[NSBundle bundleWithPath:@"/Library/PreferenceBundles/KeyKitPrefs.bundle"] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD]);
+                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 收%d坏%d 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gIdleCollapsed, gAutoHideBroken, gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD]);
                 (void)ver;
             });
         }];
