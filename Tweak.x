@@ -1,4 +1,4 @@
-#define KKVERSION @"2.3.0"
+#define KKVERSION @"2.4.0"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1150,6 +1150,7 @@ static UIView *KKToolbarFor(UIResponder *r) {
 
 // 思路：把系统候选栏（输入助理栏）加高一行，原有内容压回顶部，空出来的一行放工具栏
 static int gDbgEmbH, gDbgEmbL, gDbgEmbOK;
+static BOOL gIdleCollapsed;   // 没在打字：候选栏收起，只剩工具栏
 static UIResponder *KKInputResponder(void) {
     // 微信等 App 里 sendAction 找第一响应者不一定准，先问系统键盘当前在给谁打字
     UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
@@ -1193,7 +1194,11 @@ static void KKLayoutEmbedded(UIView *av) {
     CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
     CGFloat base = H - extra;
     gDbgEmbL++;
-    if (extra <= 0 || base < 30) { tb.hidden = YES; gDiagAV = [NSString stringWithFormat:@"未加高 H%.0f ex%.0f 想要%d", H, extra, KKEmbedWanted()]; return; }   // 高度没加上（比如这个键盘没有候选栏）就不显示
+    id bd0 = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
+    BOOL collapsedNow = gIdleCollapsed && extra > 0 && base < 30 && H >= extra - 1;
+    for (UIView *sv in av.subviews) if (sv != tb && sv != bd0) sv.alpha = collapsedNow ? 0 : 1;   // 收起时候选内容藏掉
+    if (collapsedNow) base = H - extra;
+    if (extra <= 0 || (base < 30 && !collapsedNow)) { tb.hidden = YES; gDiagAV = [NSString stringWithFormat:@"未加高 H%.0f ex%.0f 想要%d", H, extra, KKEmbedWanted()]; return; }   // 高度没加上（比如这个键盘没有候选栏）就不显示
     gDbgEmbOK++;
     if (!tb) {
         gMakeEmbedded = YES;
@@ -1228,7 +1233,7 @@ static void KKLayoutEmbedded(UIView *av) {
         for (UIView *c in sv.subviews) [d appendFormat:@"[%@:%.0f/%.0f]", [NSStringFromClass(c.class) substringToIndex:MIN((NSUInteger)10, NSStringFromClass(c.class).length)], c.frame.origin.y, c.frame.size.height];
     }
     gDiagAV = d;
-    KKSquashAssist(av, tb, bd, H, base, extra, 0);
+    if (!collapsedNow) KKSquashAssist(av, tb, bd, H, base, extra, 0);
     tb.frame = CGRectMake(0, base, W, extra);
     [av bringSubviewToFront:tb];
 }
@@ -1266,11 +1271,63 @@ static BOOL KKIsDoneBar(UIView *acc) {
 %end
 %end
 
+// 候选词字体
+static UIFont *KKCandFont(CGFloat cur) {
+    NSInteger f = [KKP(@"CandFont") integerValue];
+    CGFloat sz = [KKP(@"CandSize") doubleValue]; if (sz < 10) sz = cur;
+    switch (f) {
+        case 1: return [UIFont fontWithName:@"PingFangSC-Medium" size:sz];
+        case 2: return [UIFont fontWithName:@"PingFangSC-Light" size:sz];
+        case 3: return [UIFont fontWithName:@"STSongti-SC-Regular" size:sz] ?: [UIFont fontWithName:@"PingFangSC-Regular" size:sz];
+        case 4: return [UIFont fontWithName:@"PingFangSC-Semibold" size:sz];
+        default: return sz != cur ? [UIFont systemFontOfSize:sz] : nil;
+    }
+}
+static BOOL KKInCandidate(UIView *v) {
+    for (int i = 0; v && i < 9; i++, v = v.superview) if ([NSStringFromClass(v.class) containsString:@"Candidate"]) return YES;
+    return NO;
+}
+
+// 打字状态变了（有没有拼音在组字）：改候选栏高度
+static void KKUpdateIdle(void) {
+    BOOL want = KKOn() && KKB(@"CandAutoHide") && KKEmbedWanted();
+    BOOL composing = NO;
+    UIKeyboardImpl *impl = [%c(UIKeyboardImpl) activeInstance];
+    if ([impl respondsToSelector:@selector(hasMarkedText)]) composing = ((BOOL (*)(id, SEL))objc_msgSend)(impl, @selector(hasMarkedText));
+    BOOL collapse = want && !composing;
+    if (collapse == gIdleCollapsed) return;
+    gIdleCollapsed = collapse;
+    @try {
+        id iwc = nil;
+        Class c = objc_getClass("UIInputWindowController");
+        if ([c respondsToSelector:@selector(sharedInputWindowController)]) iwc = ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInputWindowController));
+        if ([iwc respondsToSelector:@selector(updateViewSizingConstraints)]) ((void (*)(id, SEL))objc_msgSend)(iwc, @selector(updateViewSizingConstraints));
+        if ([iwc respondsToSelector:@selector(updateViewConstraints)]) ((void (*)(id, SEL))objc_msgSend)(iwc, @selector(updateViewConstraints));
+        UIView *v = [iwc respondsToSelector:@selector(view)] ? [iwc view] : nil;
+        [v setNeedsLayout]; [v layoutIfNeeded];
+    } @catch (NSException *e) {}
+}
+
+%group CandFont
+%hook UILabel
+- (void)setText:(NSString *)t {
+    %orig;
+    if (!KKOn() || ([KKP(@"CandFont") integerValue] == 0 && [KKP(@"CandSize") doubleValue] < 10)) return;
+    if (!self.superview || !KKInCandidate(self.superview)) return;
+    UIFont *f = KKCandFont(self.font.pointSize);
+    if (f && ![f isEqual:self.font]) self.font = f;
+}
+%end
+%end
+
 %group Assist
 %hook UISystemInputAssistantViewController
 - (double)preferredHeightForTraitCollection:(id)tc {
     double h = %orig;
-    if (h > 0 && KKEmbedWanted()) { h += KKEmbedH(); gDbgEmbH++; }
+    if (h > 0 && KKEmbedWanted()) {
+        gDbgEmbH++;
+        return gIdleCollapsed ? KKEmbedH() : h + KKEmbedH();
+    }
     return h;
 }
 %end
@@ -1810,6 +1867,18 @@ static void KKReloadIfStale(void) {
         if (!tav) { [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/TextInputUI.framework"] load]; tav = objc_getClass("TUISystemInputAssistantView"); }
         if (tav && objc_getClass("UISystemInputAssistantViewController")) %init(Assist, TUISystemInputAssistantView = tav);
         if (objc_getClass("UIInputViewSet")) %init(InputSet);
+        %init(CandFont);
+        // 键盘在屏幕上时每 0.12 秒看一眼有没有在组字，决定候选栏收不收
+        static NSTimer *idleTimer;
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            [idleTimer invalidate];
+            if (!KKB(@"CandAutoHide") || !KKEmbedMode()) return;
+            idleTimer = [NSTimer scheduledTimerWithTimeInterval:0.12 repeats:YES block:^(NSTimer *t) { KKUpdateIdle(); }];
+            KKUpdateIdle();
+        }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillHideNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            [idleTimer invalidate]; idleTimer = nil;
+        }];
         // 键盘弹出时候选栏高度没算上（App 先弹键盘后设焦点）：等弹完补算一次，每个输入框只补一次
         [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
