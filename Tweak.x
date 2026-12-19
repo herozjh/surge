@@ -1167,6 +1167,24 @@ static void KKLayoutEmbedded(UIView *av) {
         objc_setAssociatedObject(av, kKKEmbedKey, tb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (tb.superview != av) [av addSubview:tb];
+    // 候选词展开成整页时（点了 ∨），工具栏让开
+    BOOL expanded = NO;
+    if (av.window) {
+        CGFloat avBottom = CGRectGetMaxY([av convertRect:av.bounds toView:nil]);
+        NSMutableArray *q = [av.window.subviews mutableCopy];
+        int guard = 0;
+        while (q.count && guard++ < 400) {
+            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+            if (v.hidden || v.alpha < 0.05 || v == tb || [v isDescendantOfView:av]) continue;
+            NSString *cn = NSStringFromClass(v.class);
+            if ([cn containsString:@"Candidate"]) {
+                CGRect f = [v convertRect:v.bounds toView:nil];
+                if (f.size.height > 120 && f.origin.y < avBottom) { expanded = YES; break; }
+            }
+            [q addObjectsFromArray:v.subviews];
+        }
+    }
+    if (expanded) { tb.hidden = YES; return; }
     tb.hidden = NO;
     id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
     for (UIView *sv in av.subviews) {
@@ -1181,6 +1199,24 @@ static void KKLayoutEmbedded(UIView *av) {
     [av bringSubviewToFront:tb];
 }
 
+// 只有「完成 / 上一项 / 下一项」这类按钮的系统工具条（Reynard 等浏览器、很多表单用的就是它）
+static BOOL KKIsDoneBar(UIView *acc) {
+    if (![acc isKindOfClass:UIView.class]) return NO;
+    NSMutableArray *q = [NSMutableArray arrayWithObject:acc];
+    int depth = 0;
+    while (q.count && depth++ < 12) {
+        UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        if ([v isKindOfClass:UIToolbar.class]) {
+            NSArray *items = ((UIToolbar *)v).items;
+            if (items.count == 0 || items.count > 6) return NO;
+            for (UIBarButtonItem *it in items) if (it.customView) return NO;
+            return YES;
+        }
+        [q addObjectsFromArray:v.subviews];
+    }
+    return NO;
+}
+
 %group InputSet
 %hook UIInputViewSet
 // 所有输入附件栏最后都汇总到这里：网页输入框的「完成」条（WebKit 自带的或浏览器自己加的）在这里拿掉
@@ -1188,7 +1224,7 @@ static void KKLayoutEmbedded(UIView *av) {
     if (acc && KKOn() && KKEmbedMode() && KKB(@"HideWebBar")) {
         UIResponder *r = KKInputResponder();
         Class wk = objc_getClass("WKContentView");
-        if ((wk && [r isKindOfClass:wk]) || [NSStringFromClass([acc class]) containsString:@"FormAccessory"]) acc = nil;
+        if ((wk && [r isKindOfClass:wk]) || [NSStringFromClass([acc class]) containsString:@"FormAccessory"] || KKIsDoneBar(acc)) acc = nil;
     }
     return %orig(iv, acc, asv, kb);
 }
@@ -1659,6 +1695,12 @@ static const void *kKKPanelKey = &kKKPanelKey;
                 [q addObjectsFromArray:v.subviews];   // 附件栏常包在一个大容器里，要往里找
             }
         }
+        // 再用系统给的键盘整体位置兜底：键盘整体顶边比这块面板高，说明上面还有别的条
+        if (!appAcc && !CGRectIsEmpty(gKBFrame) && self.window) {
+            CGFloat myTop = [self convertRect:self.bounds toView:nil].origin.y;
+            if (gKBFrame.origin.y < myTop - 3 && !(gToolbarShowing && !gToolbarHidden)) appAcc = YES;
+            if (KKEmbedMode() && gKBFrame.origin.y < myTop - 3) appAcc = YES;
+        }
         BOOL joined = (gToolbarShowing && !gToolbarHidden) || appAcc;
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
@@ -1723,6 +1765,7 @@ static void KKReloadIfStale(void) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+            dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout]; });
         }];
         Class wk = objc_getClass("WKContentView");
         if (!wk) { [[NSBundle bundleWithPath:@"/System/Library/Frameworks/WebKit.framework"] load]; wk = objc_getClass("WKContentView"); }
