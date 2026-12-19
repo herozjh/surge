@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.4"
+#define KKVERSION @"2.7.5"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -150,7 +150,7 @@ static double KKD(NSString *k) { return [KKP(k) doubleValue]; }
 static NSString *KKS(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSString.class] ? v : @""; }
 static NSArray *KKA(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSArray.class] ? v : @[]; }
 static BOOL KKOn(void) { return KKB(@"Enabled"); }
-static BOOL KKTopRound(void) { return KKB(@"Style26") && KKB(@"GlassTopRound"); }   // 键盘顶部圆角（和按键圆角分开）
+static BOOL KKTopRound(void) { return KKB(@"GlassTopRound"); }   // 键盘顶部圆角（和按键圆角分开）
 static BOOL KKTopRound(void);
 static CGFloat KKBtnIcon(void);
 static CGFloat KKBtnH(void);
@@ -1764,7 +1764,7 @@ static BOOL KKIsFuncKey(UIKBTree *key, UIKBTree *kp) {
 
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !KKOn()) return;
-    if (KKB(@"Style26")) {   // iOS 26 风格；开了自定义配色就用自己的颜色套在这个风格上
+    if (YES) {   // iOS 26 按键风格常开（内置主题依赖这个风格）；悬浮卡片另由 Style26 控制
         // iOS 26 风格：半透明按键、没有底部阴影、一圈很淡的高光边
         @try {
             BOOL light26 = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
@@ -1826,29 +1826,6 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         } @catch (NSException *e) {}
         return;
     }
-    // 非 iOS26 风格：也支持内置主题（用不透明色直接套在按键上）
-    NSInteger th = [KKP(@"Theme") integerValue];
-    if (th > 0 && th < 7) {
-        static NSArray *themes; static dispatch_once_t once;
-        dispatch_once(&once, ^{ themes = @[@[],
-            @[@"rgba(225,250,240,1.000000)",@"rgba(160,225,200,1.000000)",@"rgba(20,80,60,1.000000)"],   // 薄荷
-            @[@"rgba(240,232,255,1.000000)",@"rgba(190,170,240,1.000000)",@"rgba(70,40,130,1.000000)"],   // 暮光
-            @[@"rgba(255,236,242,1.000000)",@"rgba(245,180,200,1.000000)",@"rgba(140,40,80,1.000000)"],   // 樱粉
-            @[@"rgba(230,242,255,1.000000)",@"rgba(160,200,245,1.000000)",@"rgba(20,60,120,1.000000)"],   // 海蓝
-            @[@"rgba(250,242,230,1.000000)",@"rgba(215,190,160,1.000000)",@"rgba(90,60,35,1.000000)"],   // 奶咖
-            @[@"rgba(60,60,66,1.000000)",@"rgba(30,30,34,1.000000)",@"rgba(255,255,255,1.000000)"]];    // 墨黑
-        });
-        NSArray *tc = themes[th];
-        @try {
-            NSString *cc = tc[0];
-            UIKBGradient *g = [%c(UIKBGradient) gradientWithFlatColor:cc];
-            if (g) { t.backgroundGradient = g; if (t.layeredBackgroundGradient) t.layeredBackgroundGradient = g; }
-            NSString *fg = tc[2];
-            t.symbolStyle.textColor = fg; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = fg;
-            for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = fg;
-            if ([t respondsToSelector:@selector(hashString)]) t.hashString = [NSString stringWithFormat:@"%@|%@", t.hashString ?: @"", gLookSig];
-        } @catch (NSException *e) {}
-    }
     BOOL colors = KKB(@"ColorsEnabled"), texture = KKB(@"TextureKeys");
     if (!colors && !texture) return;
     BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
@@ -1908,7 +1885,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
 }
 - (double)keyCornerRadius {
     double r = %orig;
-    if (KKOn() && KKB(@"Style26")) return MAX(r, 10);
+    if (KKOn() && KKB(@"KeyRound")) return MAX(r, 10);
     if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
     return r;
 }
