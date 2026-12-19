@@ -1,4 +1,4 @@
-#define KKVERSION @"2.8.6"
+#define KKVERSION @"2.8.7"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -931,7 +931,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
             return (dk ? td : tl) ?: (dk ? UIColor.whiteColor : UIColor.blackColor);
         }];
         [b setTitleColor:b.tintColor forState:UIControlStateNormal];
-        b.layer.cornerRadius = KKB(@"KeyRound") ? 8.5 : 5.5;
+        b.layer.cornerRadius = 5.5;   // 工具栏图标按钮固定小圆角，不跟 KeyRound 放大
         b.layer.cornerCurve = kCACornerCurveContinuous;
         if (KKB(@"TextureKeys")) { b.layer.borderWidth = 0.5; b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor; }
         b.layer.shadowColor = UIColor.blackColor.CGColor;
