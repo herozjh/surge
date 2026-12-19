@@ -181,6 +181,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"Enabled": @YES,
             @"Haptics": @YES,
             @"Debug": @NO,
+            @"SafeMode": @NO,              // 安全模式：不接管长按/滑键触摸、不改按键渲染（排查用）
             @"Sound": @NO,
             @"ButtonAnim": @YES,
             // 外观

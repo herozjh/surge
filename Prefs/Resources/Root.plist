@@ -273,6 +273,8 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>安全模式：不接管长按 / 滑键触摸、不改按键渲染（按键颜色、圆角、阴影保持系统原样），用于排查崩溃或显示问题；面板、工具栏、底栏照常。</string>
 			<key>label</key>
 			<string>通用</string>
 		</dict>
@@ -309,6 +311,22 @@
 			<string>ladybug.fill</string>
 			<key>label</key>
 			<string>调试提示</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>SafeMode</string>
+			<key>kkColor</key>
+			<string>8E8E93</string>
+			<key>kkSymbol</key>
+			<string>shield.lefthalf.filled</string>
+			<key>label</key>
+			<string>安全模式：不接管长按/不改按键渲染</string>
 		</dict>
 		<dict>
 			<key>cell</key>
