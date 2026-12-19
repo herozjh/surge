@@ -1,4 +1,4 @@
-#define KKVERSION @"2.6.3"
+#define KKVERSION @"2.6.4"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1764,13 +1764,18 @@ static BOOL KKIsFuncKey(UIKBTree *key, UIKBTree *kp) {
 
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !KKOn()) return;
-    if (!KKB(@"ColorsEnabled")) {   // 开了自定义配色就用自己的，不被 iOS 26 风格盖掉
+    if (YES) {   // iOS 26 风格常开；开了自定义配色就用自己的颜色套在这个风格上
         // iOS 26 风格：半透明按键、没有底部阴影、一圈很淡的高光边
         @try {
             BOOL light26 = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
             BOOL fn = KKIsFuncKey(key, kp);
             NSString *bg = light26 ? (fn ? @"rgba(255,255,255,0.420000)" : @"rgba(255,255,255,0.780000)")
                                    : (fn ? @"rgba(255,255,255,0.080000)" : @"rgba(255,255,255,0.170000)");
+            NSString *LD26 = light26 ? @"L" : @"D";
+            NSString *cbg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", fn ? @"Func" : @"Char", LD26])) : nil;
+            NSString *cfg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", fn ? @"Func" : @"Char", LD26])) : nil;
+            if (cbg) bg = cbg;
+            if (cfg) { t.symbolStyle.textColor = cfg; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = cfg; for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = cfg; }
             UIKBGradient *g = [%c(UIKBGradient) gradientWithFlatColor:bg];
             if (g) { t.backgroundGradient = g; if (t.layeredBackgroundGradient) t.layeredBackgroundGradient = g; }
             NSMutableArray *keep = [NSMutableArray array];
