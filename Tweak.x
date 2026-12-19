@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.1"
+#define KKVERSION @"2.7.2"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1892,6 +1892,8 @@ static const void *kKKPanelKey = &kKKPanelKey;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     NSString *bgHex = (KKOn() && KKB(@"ColorsEnabled")) ? KKS(dark ? @"KbBgD" : @"KbBgL") : @"";
     UIColor *bg = KKHexColor(bgHex);
+    // 长按地球弹出的输入法列表等小弹窗也用这个背景类：只处理整块键盘，不动弹窗
+    if (self.bounds.size.width < UIScreen.mainScreen.bounds.size.width * 0.9) { glass = NO; bg = nil; }
     if (!glass && !bg) {
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(self, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in self.subviews) v.alpha = 1; }
         return;
