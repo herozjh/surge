@@ -17,7 +17,7 @@ def sw(k,l,d,sym,col,refresh=False):
     x={'cell':'PSSwitchCell','key':k,'label':l,'default':d,'defaults':D,'kkSymbol':sym,'kkColor':col}
     if refresh: x['kkRefresh']=True
     items.append(x)
-def lst(k,l,titles,values,d,sym,col): items.append({'cell':'PSLinkListCell','detail':'PSListItemsController','key':k,'label':l,'default':d,'validTitles':titles,'validValues':values,'defaults':D,'kkSymbol':sym,'kkColor':col})
+def lst(k,l,titles,values,d,sym,col): items.append({'cell':'PSLinkListCell','detail':'KKListItemsController','key':k,'label':l,'default':d,'validTitles':titles,'validValues':values,'defaults':D,'kkSymbol':sym,'kkColor':col})
 def seg(k,titles,values,d): items.append({'cell':'PSSegmentCell','key':k,'default':d,'validTitles':titles,'validValues':values,'defaults':D})
 def label(l,sym,col): items.append({'cell':'PSStaticTextCell','label':l,'kkSymbol':sym,'kkColor':col})
 def txt(k,l,d='',ph='',secure=False):
@@ -97,6 +97,7 @@ lst('ToolbarPos','位置',['和候选栏共用','候选栏下方','键盘上方'
 sw('CandAutoHide','没打字时收起候选栏',True,'rectangle.compress.vertical','FF9500')
 lst('CandFont','候选词字体',['系统','苹方 中粗','苹方 细','宋体','苹方 粗'],[0,1,2,3,4],1,'textformat.alt','007AFF')
 lst('CandSize','候选词字号',['默认','17','19','21','23'],[0,17,19,21,23],0,'textformat.size','5856D6')
+lst('ToolbarHeight','工具栏高度',['紧凑','标准','宽松'],[0,1,2],0,'arrow.up.and.down','FF9F0A')
 lst('ToolbarBtnSize','按钮大小',['小','中','大'],[0,1,2],0,'square.resize','FF9F0A')
 lst('ToolbarRows','行数',['1 行','2 行','3 行'],[1,2,3],1,'list.number','5E5CE6')
 sw('ToolbarLabels','显示文字',False,'textformat','AF52DE')

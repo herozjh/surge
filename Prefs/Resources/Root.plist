@@ -166,7 +166,7 @@
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>detail</key>
-			<string>PSListItemsController</string>
+			<string>KKListItemsController</string>
 			<key>key</key>
 			<string>Theme</string>
 			<key>kkColor</key>

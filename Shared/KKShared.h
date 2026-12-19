@@ -201,6 +201,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"ToolbarEnabled": @YES,
             @"ToolbarRows": @1,
             @"ToolbarLabels": @NO,
+            @"ToolbarHeight": @0,          // 工具栏行高 0 紧凑 1 标准 2 宽松
             @"ToolbarBtnSize": @0,         // 工具栏按钮 0 小 1 中 2 大
             @"DockOffset": @0,             // 底栏下移（pt）
             @"ToolbarPos": @0,             // 0 和候选栏共用 2 候选栏下方 1 键盘上方（附件栏）

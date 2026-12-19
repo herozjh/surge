@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.0"
+#define KKVERSION @"2.9.1"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -28,6 +28,11 @@
 - (CGRect)frame;
 - (NSArray *)keys;
 - (int)displayType;
+- (int)interactionType;
+@end
+@interface UIKBKeyplaneView : UIView
+@end
+@interface UIKBKeyView : UIView
 @end
 
 @interface UIKeyboardLayout : UIView
@@ -118,6 +123,7 @@ static NSInteger gPrefsGen;   // 设置变化计数，用于缓存失效（每�
 static BOOL gDebug, gOn, gStyle26, gCandFontOn;
 static NSArray *gToolbarItems, *gDockItems;
 static NSMutableDictionary *gKeyStyleCache;   // 按键颜色（每代设置算一次）
+static NSObject *gTraitLock;   // 按键渲染可能不在主线程：颜色缓存 / 类型缓存都在这把锁里读写
 static NSMutableDictionary *gCandFontCache;   // 候选词字体（按字号）
 
 static NSString *KKPrefsFile(void) { return jbroot(KKMIRROR); }
@@ -166,7 +172,8 @@ static void KKLoadPrefs(void) {
     gCandFontOn = gOn && ([m[@"CandFont"] integerValue] != 0 || [m[@"CandSize"] doubleValue] >= 10);
     gToolbarItems = KKValidActions(m[@"ToolbarItems"]);
     gDockItems = KKValidActions(m[@"DockItems"]);
-    gKeyStyleCache = [NSMutableDictionary dictionary];
+    if (!gTraitLock) gTraitLock = [NSObject new];
+    @synchronized (gTraitLock) { gKeyStyleCache = [NSMutableDictionary dictionary]; }
     gCandFontCache = [NSMutableDictionary dictionary];
     gPrefsGen++;
 }
@@ -214,6 +221,25 @@ static UIImage *KKSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         if (img) [c setObject:img forKey:k];
     }
     return img;
+}
+// iOS 26 风格图标：一律线条（去掉 .fill），同一深灰色（和底栏地球键一样）
+static UIImage *KKOutlineSymbol(NSString *sym, CGFloat size, UIImageSymbolWeight w) {
+    if (!sym.length) return nil;
+    NSString *s = sym;
+    if ([s hasSuffix:@".fill"]) s = [s substringToIndex:s.length - 5];
+    s = [s stringByReplacingOccurrencesOfString:@".fill." withString:@"."];
+    // 个别线条版本本身带实心块：换成更轻的写法（系统没有就退回原名）
+    static NSDictionary *alt; static dispatch_once_t once;
+    dispatch_once(&once, ^{ alt = @{@"doc.on.clipboard": @[@"clipboard", @"doc.on.clipboard"], @"delete.left": @[@"delete.left"]}; });
+    for (NSString *n in (alt[s] ?: @[s])) { UIImage *i = KKSymbol(n, size, w); if (i) return i; }
+    return KKSymbol(sym, size, w);
+}
+static UIColor *KKGlyphColor(void) {
+    static UIColor *c; static dispatch_once_t once;
+    dispatch_once(&once, ^{ c = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+        return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.88 alpha:1] : [UIColor colorWithRed:0.36 green:0.37 blue:0.40 alpha:1];
+    }]; });
+    return c;
 }
 static UIColor *KKHexColor(NSString *h) {
     if (![h isKindOfClass:NSString.class] || !h.length) return nil;
@@ -978,7 +1004,7 @@ static NSArray *KKPillColors(void) {
     }];
     UIColor *fg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
-        return (dk ? td : tl) ?: (dk ? UIColor.whiteColor : UIColor.blackColor);
+        return (dk ? td : tl) ?: [KKGlyphColor() resolvedColorWithTraitCollection:tc];
     }];
     cached = @[bg, fg]; gen = gPrefsGen;
     return cached;
@@ -1046,8 +1072,9 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     b.actionID = aid;
     NSString *sym = info[2];
     UIImage *img = nil;
-    if (pill && !label && [sym hasSuffix:@".fill"]) img = KKSymbol([sym substringToIndex:sym.length - 5], KKBtnIcon(), UIImageSymbolWeightLight);   // 按键风格用线条图标，更轻
-    if (!img) img = KKSymbol(sym, label ? 12 : (pill ? KKBtnIcon() : 15), pill ? UIImageSymbolWeightLight : UIImageSymbolWeightRegular);
+    // 按键风格 / iOS 26：线条图标、常规字重、比按钮小一号，颜色统一深灰
+    if (pill || gStyle26) img = KKOutlineSymbol(sym, label ? 12 : (pill ? KKBtnIcon() - 1 : 15), UIImageSymbolWeightRegular);
+    if (!img) img = KKSymbol(sym, label ? 12 : (pill ? KKBtnIcon() : 15), UIImageSymbolWeightRegular);
     if (img) [b setImage:img forState:UIControlStateNormal];
     if (label || !img) {
         [b setTitle:info[1] forState:UIControlStateNormal];
@@ -1092,7 +1119,7 @@ static void KKStyleGlassTint(UIView *tint, UITraitCollection *tc) {
     UIColor *bg = ce ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
     CGFloat strength = KKD(dark ? @"TintD" : @"TintL");
     if (strength <= 0 || strength > 1) strength = dark ? 0.45 : 0.5;
-    if (gStyle26 && !ce) strength = 0.92;   // iOS 26 风格：几乎不透明的浅灰，只留一点毛玻璃感
+    if (gStyle26) strength = 1;   // iOS 26 风格：不透明浅灰（和候选栏底色、预混键色同一个底）
     if (!bg) bg = KKBaseColor(dark);
     tint.backgroundColor = [bg colorWithAlphaComponent:CGColorGetAlpha(bg.CGColor) * strength];
 }
@@ -1130,9 +1157,17 @@ static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound 
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static NSInteger KKToolbarRowCountFor(NSUInteger count);
+// 工具栏一行的目标高度：紧凑 42 / 标准 48 / 宽松 56（按钮上下各留 4 / 7 / 11）
+static CGFloat KKRowTarget(void) { NSInteger z = [KKP(@"ToolbarHeight") integerValue]; return z == 2 ? 56 : (z == 1 ? 48 : 42); }
 static CGFloat KKRowH(void) {
     if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH / KKToolbarRowCountFor(gToolbarItems.count);   // 自动换行时按动态行数均分
-    return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40;   // 按键风格：和字母键同一行距
+    return [KKP(@"ToolbarStyle") integerValue] == 0 ? KKRowTarget() + 2 : 40;
+}
+// 共用模式：工具栏想要的总高度（行数 × 行高），候选栏比它高时只占底部这一截，并尽量把候选栏压到这个高度
+static CGFloat KKSharedTargetH(void) {
+    NSInteger want = MIN(MAX([KKP(@"ToolbarRows") integerValue], 1), 2);
+    NSInteger fit = (NSInteger)((gToolbarItems.count + 9) / 10);
+    return KKRowTarget() * MAX(want, MAX(fit, 1));
 }
 static CGFloat KKBtnH(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 42 : (z == 1 ? 38 : 34); }   // 小/中/大
 static CGFloat KKBtnIcon(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 19 : (z == 1 ? 17.5 : 16); }
@@ -1203,7 +1238,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
     if (per > 10) per = 10;   // 每行最多 10 个，超过自动换行
     CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
     BOOL landscape = W > UIScreen.mainScreen.bounds.size.height;
-    CGFloat bh = pill ? MIN(KKBtnH(), rowH - (KKSharedMode() ? 4 : 8)) : rowH - 8, by = (rowH - bh) / 2;
+    CGFloat bh = pill ? MIN(KKBtnH(), rowH - (KKSharedMode() ? 6 : 8)) : rowH - 8, by = (rowH - bh) / 2;
     for (NSInteger i = 0; i < n; i++) {
         NSUInteger from = i * per, to = MIN(items.count, from + per);
         if (from >= items.count) break;   // 实际行数少于 n 时空行不画
@@ -1212,7 +1247,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
         sv.alwaysBounceHorizontal = YES;
         sv.delaysContentTouches = NO;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
-        if (self.embedded && KKTopRound()) side = 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
+        if (self.embedded && KKTopRound()) side = gStyle26 ? 16 : 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
         BOOL even = pill && !label && to > from;
         CGFloat ew = 0;
@@ -1388,11 +1423,35 @@ static void KKRoundAssist(UIView *av) {
     } else KKRestoreRadius(av);
 }
 
+// iOS 26 风格：候选栏自己铺一块不透明底色（和键盘面板同色）。有的 App / 键盘里候选栏本身是透明的，
+// 圆角面板又只包着按键，候选栏 / 工具栏那一行就会露出后面的 App
+static const void *kKKAVBGKey = &kKKAVBGKey;
+static UIColor *KKBaseColor(BOOL dark);
+static UIView *KKAssistBackground(UIView *av, id bd) {
+    UIView *bg = objc_getAssociatedObject(av, kKKAVBGKey);
+    BOOL want = KKOn() && gStyle26 && av.bounds.size.height > 1;
+    if (!want) { [bg removeFromSuperview]; return bg; }
+    if (!bg) {
+        bg = [UIView new];
+        bg.userInteractionEnabled = NO;
+        objc_setAssociatedObject(av, kKKAVBGKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIView *bdv = [bd isKindOfClass:UIView.class] ? bd : nil;
+    if (bg.superview != av) {
+        if (bdv.superview == av) [av insertSubview:bg aboveSubview:bdv]; else [av insertSubview:bg atIndex:0];
+    }
+    bg.frame = CGRectMake(0, 0, av.bounds.size.width, av.bounds.size.height + 2);
+    bg.backgroundColor = KKBaseColor(av.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    bg.alpha = 1; bg.hidden = NO;
+    return bg;
+}
+
 // 系统按加高后的高度排了候选栏：撑满的容器压回原高（里面一层层同样处理），被垂直居中的挪回顶部
 static void KKSquashAssist(UIView *v, UIView *tb, id bd, CGFloat H, CGFloat base, CGFloat extra, int depth) {
     if (depth > 3) return;
+    UIView *avbg = objc_getAssociatedObject(v, kKKAVBGKey);
     for (UIView *sv in v.subviews) {
-        if (sv == tb || sv == bd) continue;
+        if (sv == tb || sv == bd || sv == avbg) continue;
         CGRect f = sv.frame;
         if (f.size.height >= H - 1) {
             f.size.height = base; sv.frame = f;
@@ -1446,6 +1505,8 @@ static BOOL KKComposing(void) {
     return NO;
 }
 static BOOL gLastComposing, gLastExpanded;
+static BOOL gSharedShrinkBroken;   // 共用模式压低候选栏高度失败（打字时没恢复）：本进程不再压
+static CGFloat gSharedOrigH;       // 系统给候选栏的原高度
 // 和候选栏共用：没在打字时工具栏盖住候选栏那块，一打字就让给拼音和候选词
 static void KKLayoutShared(UIView *av) {
     KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
@@ -1456,10 +1517,13 @@ static void KKLayoutShared(UIView *av) {
     BOOL expanded = (wanted && !composing) ? KKAssistExpanded(av, tb) : NO;
     gLastComposing = composing; gLastExpanded = expanded;
     BOOL show = wanted && !composing && !expanded;
-    for (UIView *sv in av.subviews) if (sv != tb && sv != bd) sv.alpha = show ? 0 : 1;
+    UIView *avbg = objc_getAssociatedObject(av, kKKAVBGKey);
+    for (UIView *sv in av.subviews) if (sv != tb && sv != bd && sv != avbg) sv.alpha = show ? 0 : 1;
     if (gDebug) gDiagAV = [NSString stringWithFormat:@"共用 H%.0f 想要%d 组字%d 展开%d", H, wanted, composing, expanded];
     if (!show) { tb.hidden = YES; return; }
-    if (fabs(gSharedRowH - H) > 0.5) { gSharedRowH = H; [tb setNeedsLayout]; }
+    // 工具栏只占需要的高度，贴着按键放在候选栏这块的底部（候选栏比工具栏高时上面空出来的部分仍是同色底）
+    CGFloat th = MIN(H, MAX(KKSharedTargetH(), 30));
+    if (fabs(gSharedRowH - th) > 0.5) { gSharedRowH = th; [tb setNeedsLayout]; }
     if (!tb) {
         gMakeEmbedded = YES;
         tb = [KKToolbar new];
@@ -1468,12 +1532,13 @@ static void KKLayoutShared(UIView *av) {
     }
     if (tb.superview != av) [av addSubview:tb];
     tb.hidden = NO;
-    tb.frame = CGRectMake(0, 0, W, H);
+    tb.frame = CGRectMake(0, H - th, W, th);
     [av bringSubviewToFront:tb];
 }
 static void KKLayoutEmbedded(UIView *av) {
     gAV = av;
     KKRoundAssist(av);
+    KKAssistBackground(av, [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil);
     if (KKSharedMode()) { KKLayoutShared(av); return; }
     KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
     CGFloat extra = KKEmbedWanted() ? KKEmbedH() : 0;
@@ -1481,7 +1546,8 @@ static void KKLayoutEmbedded(UIView *av) {
     CGFloat base = H - extra;
     id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
     BOOL collapsedNow = gIdleCollapsed && extra > 0 && base < 30 && H >= extra - 1;
-    for (UIView *sv in av.subviews) if (sv != tb && sv != bd) sv.alpha = collapsedNow ? 0 : 1;   // 收起时候选内容藏掉
+    UIView *avbg = objc_getAssociatedObject(av, kKKAVBGKey);
+    for (UIView *sv in av.subviews) if (sv != tb && sv != bd && sv != avbg) sv.alpha = collapsedNow ? 0 : 1;   // 收起时候选内容藏掉
     if (extra <= 0 || (base < 30 && !collapsedNow)) {   // 高度没加上（比如这个键盘没有候选栏）就不显示
         tb.hidden = YES;
         if (gDebug) gDiagAV = [NSString stringWithFormat:@"未加高 H%.0f ex%.0f", H, extra];
@@ -1591,6 +1657,14 @@ static void KKNudgeHeight(CGFloat delta) {
         [v setNeedsLayout]; [v layoutIfNeeded];
     } @catch (NSException *e) {}
 }
+static void KKRefreshAssistHeight(void) {
+    @try {
+        id iwc = KKIWC();
+        if ([iwc respondsToSelector:@selector(updateViewSizingConstraints)]) ((void (*)(id, SEL))objc_msgSend)(iwc, @selector(updateViewSizingConstraints));
+        UIView *v = [iwc respondsToSelector:@selector(view)] ? [iwc view] : nil;
+        [v setNeedsLayout]; [v layoutIfNeeded];
+    } @catch (NSException *e) {}
+}
 // 键盘在屏幕上时由计时器调用：每次只做一次 hasMarkedText + 一个缓存视图的高度检查
 static void KKUpdateIdle(void) {
     UIView *av = gAV;
@@ -1599,6 +1673,24 @@ static void KKUpdateIdle(void) {
         BOOL composing = KKComposing();
         BOOL expanded = (!composing && KKEmbedWanted()) ? KKAssistExpanded(av, objc_getAssociatedObject(av, kKKEmbedKey)) : NO;
         if (composing != gLastComposing || expanded != gLastExpanded) [av setNeedsLayout];
+        static BOOL heightComposing;
+        {
+            if (!gSharedShrinkBroken && composing != heightComposing) {
+                heightComposing = composing;
+                // 组字状态变了：让系统重新问一次候选栏高度（打字时恢复原高、打完再压低）
+                KKRefreshAssistHeight();
+                CGFloat orig = gSharedOrigH;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    UIView *a = gAV;
+                    if (!a.window || !KKComposing()) return;
+                    // 在打字但候选栏还是压低的高度：系统不配合，本进程放弃压低并还原
+                    if (orig > 0 && a.bounds.size.height < orig - 2) {
+                        gSharedShrinkBroken = YES;
+                        KKNudgeHeight(orig - a.bounds.size.height);   // 用候选栏改高度的通道再推一次
+                    }
+                });
+            }
+        }
         return;
     }
     // 展开候选时工具栏让开（展开不一定触发重新排版，这里顺手看一眼）
@@ -1648,6 +1740,15 @@ static void KKUpdateIdle(void) {
 %hook UISystemInputAssistantViewController
 - (double)preferredHeightForTraitCollection:(id)tc {
     double h = %orig;
+    if (h > 0 && KKSharedMode()) {
+        // 共用模式没在打字：候选栏压到工具栏需要的高度（去掉上下空白）；一打字就还原系统高度
+        gSharedOrigH = h;
+        if (!gSharedShrinkBroken && KKEmbedWanted() && !KKComposing() && !gLastExpanded) {
+            CGFloat t = KKSharedTargetH();
+            if (t >= 30 && h > t + 1) return t;
+        }
+        return h;
+    }
     if (h > 0 && !KKSharedMode() && KKEmbedWanted()) {
         return gIdleCollapsed ? KKEmbedH() : h + KKEmbedH();
     }
@@ -1670,6 +1771,7 @@ static void KKUpdateIdle(void) {
 @property (strong) NSDictionary *map;
 @property BOOL swallowing;     // 已经开始拦截（不再转发移动）
 @property BOOL consumed;       // 已执行动作，抬手时取消原按键
+@property CFAbsoluteTime t0;   // 按下时间：按住超过系统长按时间（会弹出变体字母）后，这次触摸整个交还系统
 @property (strong) NSTimer *timer;
 @end
 @implementation KKTouchInfo
@@ -1783,7 +1885,7 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
             if (!m) continue;
             KKHapticPrepare();
             KKTouchInfo *info = [KKTouchInfo new];
-            info.start = p; info.key = k; info.map = m;
+            info.start = p; info.key = k; info.map = m; info.t0 = CFAbsoluteTimeGetCurrent();
             NSString *longAid = m[@"long"];
             if (longAid.length) {
                 double delay = KKD(@"LongPressDelay");
@@ -1812,6 +1914,10 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
         KKTouchInfo *info = [gTouches objectForKey:t];
         if (!info) { [pass addObject:t]; continue; }
         if (info.swallowing) continue;
+        // 没配长按动作、已经按住超过 0.35 秒：系统可能已弹出变体（ç ć č），交还系统，不再当滑键处理
+        if (![info.map[@"long"] length] && CFAbsoluteTimeGetCurrent() - info.t0 > 0.35) {
+            [info.timer invalidate]; [gTouches removeObjectForKey:t]; [pass addObject:t]; continue;
+        }
         NSString *d = KKDir(info.start, [t locationInView:self]);
         if (d && [info.map[d] length]) {
             // 进入手势：停掉长按计时，不再把移动交给键盘（避免滑行输入 / 光标拖动）
@@ -1836,6 +1942,7 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
         [info.timer invalidate];
         [gTouches removeObjectForKey:t];
         if (info.consumed) continue;  // 长按已执行并取消过
+        if (!info.swallowing && ![info.map[@"long"] length] && CFAbsoluteTimeGetCurrent() - info.t0 > 0.35) { [pass addObject:t]; continue; }
         NSString *d = KKDir(info.start, [t locationInView:self]);
         NSString *aid = d ? info.map[d] : nil;
         if (aid.length) { [cancel addObject:t]; [todo addObject:aid]; }
@@ -1899,13 +2006,7 @@ static CGFloat KKGlyphMidY(UIView *c, UIView *inView) {
     UIView *t = best ?: c;
     return CGRectGetMidY([t convertRect:t.bounds toView:inView]);
 }
-static UIColor *KKDockColor(void) {
-    static UIColor *c;
-    if (!c) c = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.88 alpha:1] : [UIColor colorWithRed:0.36 green:0.37 blue:0.40 alpha:1];
-    }];
-    return c;
-}
+static UIColor *KKDockColor(void) { return KKGlyphColor(); }
 
 %group Dock
 %hook UIKeyboardDockView
@@ -1960,7 +2061,7 @@ static UIColor *KKDockColor(void) {
             b.contentEdgeInsets = UIEdgeInsetsZero;
             b.imageEdgeInsets = UIEdgeInsetsZero; b.titleEdgeInsets = UIEdgeInsetsZero;
             if (text) { [b setImage:nil forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.6; }
-            else { [b setTitle:nil forState:UIControlStateNormal]; [b setImage:KKSymbol(KKActionMap()[items[i]][2], 18, UIImageSymbolWeightRegular) forState:UIControlStateNormal]; }
+            else { [b setTitle:nil forState:UIControlStateNormal]; [b setImage:KKOutlineSymbol(KKActionMap()[items[i]][2], 18, UIImageSymbolWeightRegular) forState:UIControlStateNormal]; }
             [box addSubview:b];
             [box.buttons addObject:b];
         }
@@ -2048,7 +2149,8 @@ static NSString *KKRGBAString(UIColor *c) {
 }
 // 按颜色字符串缓存渐变对象：同一个颜色永远是同一个对象（键盘缓存的 key 才稳定，也不会每次重新建）
 static UIKBGradient *KKKeyGradient(UIColor *c) {
-    static NSCache *cache; if (!cache) cache = [NSCache new];
+    static NSCache *cache; static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; });
     NSString *key = KKRGBAString(c);
     UIKBGradient *g = [cache objectForKey:key];
     if (g) return g;
@@ -2058,42 +2160,67 @@ static UIKBGradient *KKKeyGradient(UIColor *c) {
     if (g) [cache setObject:g forKey:key];
     return g;
 }
-// 按系统声明的参数类型调用 BOOL/float 设置方法（避免 ABI 不匹配传错值）
-static void KKSetTraitFlag(id o, SEL s, BOOL on) {
-    if (![o respondsToSelector:s]) return;
+// 按系统声明的参数类型调用 BOOL/float/整数 设置方法（避免 ABI 不匹配传错值）。调用方已持有 gTraitLock
+static void KKSetTraitNumber(id o, SEL s, long long v) {
+    if (!o || !s || ![o respondsToSelector:s]) return;
     static CFMutableDictionaryRef types;   // SEL -> 参数类型字符
     if (!types) types = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
     intptr_t t = (intptr_t)CFDictionaryGetValue(types, s);
     if (!t) {
-        NSMethodSignature *sig = [o methodSignatureForSelector:s];
-        t = (sig.numberOfArguments >= 3) ? [sig getArgumentTypeAtIndex:2][0] : '?';
+        NSMethodSignature *sig = nil;
+        @try { sig = [o methodSignatureForSelector:s]; } @catch (NSException *e) {}
+        const char *ty = (sig && sig.numberOfArguments >= 3) ? [sig getArgumentTypeAtIndex:2] : NULL;
+        t = (ty && ty[0]) ? ty[0] : '?';
         CFDictionarySetValue(types, s, (const void *)t);
     }
-    if (t == 'f') ((void (*)(id, SEL, float))objc_msgSend)(o, s, on ? 1.0f : 0.0f);
-    else if (t == 'd') ((void (*)(id, SEL, double))objc_msgSend)(o, s, on ? 1.0 : 0.0);
-    else if (t == 'B' || t == 'c' || t == 'C') ((void (*)(id, SEL, BOOL))objc_msgSend)(o, s, on);
+    switch (t) {
+        case 'f': ((void (*)(id, SEL, float))objc_msgSend)(o, s, (float)v); break;
+        case 'd': ((void (*)(id, SEL, double))objc_msgSend)(o, s, (double)v); break;
+        case 'B': case 'c': case 'C': ((void (*)(id, SEL, BOOL))objc_msgSend)(o, s, v != 0); break;
+        case 'i': case 'I': ((void (*)(id, SEL, int))objc_msgSend)(o, s, (int)v); break;
+        case 'q': case 'Q': case 'l': case 'L': ((void (*)(id, SEL, long long))objc_msgSend)(o, s, v); break;
+        default: break;
+    }
 }
-// 去掉按键阴影（iOS 26 风格用）
-static void KKStripShadow(UIKBRenderTraits *t) {
-    if (!t || ![t respondsToSelector:@selector(renderEffects)]) return;
-    NSMutableArray *keep = [NSMutableArray array];
-    for (id e in t.renderEffects ?: @[]) if (![e isKindOfClass:%c(UIKBShadowEffect)]) [keep addObject:e];
+static void KKSetTraitFlag(id o, SEL s, BOOL on) { KKSetTraitNumber(o, s, on ? 1 : 0); }
+
+// 去掉按键阴影（iOS 26 风格 / 阴影关闭）：本体和变体 traits 都去
+static void KKStripShadowOne(UIKBRenderTraits *t) {
+    if (!t || ![t respondsToSelector:@selector(renderEffects)] || ![t respondsToSelector:@selector(removeAllRenderEffects)]) return;
+    Class sh = %c(UIKBShadowEffect);
+    NSArray *all = [t.renderEffects copy] ?: @[];
+    BOOL has = NO;
+    for (id e in all) if (sh && [e isKindOfClass:sh]) { has = YES; break; }
+    if (!has) return;
     [t removeAllRenderEffects];
-    for (id e in keep) [t addRenderEffect:e];
+    for (id e in all) if (!(sh && [e isKindOfClass:sh])) [t addRenderEffect:e];
+}
+static void KKStripShadow(UIKBRenderTraits *t) {
+    KKStripShadowOne(t);
+    UIKBRenderTraits *v = [t respondsToSelector:@selector(variantTraits)] ? [t variantTraits] : nil;
+    if (v && v != t) KKStripShadowOne(v);
 }
 
-static void KKColorTraitsTree(UIKBRenderTraits *t, UIKBGradient *g, NSMutableSet *seen) {
-    if (!t || [seen containsObject:t]) return;
-    [seen addObject:t];
+// 上色：底色、分层底色都换成同一个不透明渐变；分层前景（系统半透明白层，叠在黑底上就是灰键）也换掉。
+// 只往下走一层 variantTraits（长按弹出的变体底色），高亮变体保留系统蓝色，不递归、不用 isEqual 比较
+static void KKColorTraitsOne(UIKBRenderTraits *t, UIKBGradient *g) {
+    if (!t || !g) return;
     t.backgroundGradient = g;
     if ([t respondsToSelector:@selector(setLayeredBackgroundGradient:)]) t.layeredBackgroundGradient = g;
+    if ([t respondsToSelector:@selector(layeredForegroundGradient)] && [t respondsToSelector:@selector(setLayeredForegroundGradient:)] &&
+        ((id (*)(id, SEL))objc_msgSend)(t, @selector(layeredForegroundGradient)))
+        ((void (*)(id, SEL, id))objc_msgSend)(t, @selector(setLayeredForegroundGradient:), g);
     KKSetTraitFlag(t, NSSelectorFromString(@"setForceOpacity:"), YES);
     KKSetTraitFlag(t, NSSelectorFromString(@"setControlOpacities:"), NO);
-    if ([t respondsToSelector:@selector(variantTraits)]) KKColorTraitsTree([t variantTraits], g, seen);
-    if ([t respondsToSelector:@selector(highlightedVariantTraits)]) KKColorTraitsTree([t highlightedVariantTraits], g, seen);
+    KKSetTraitFlag(t, NSSelectorFromString(@"setBlurBlending:"), NO);
+}
+static void KKColorTraitsTree(UIKBRenderTraits *t, UIKBGradient *g) {
+    KKColorTraitsOne(t, g);
+    UIKBRenderTraits *v = [t respondsToSelector:@selector(variantTraits)] ? [t variantTraits] : nil;
+    if (v && v != t) KKColorTraitsOne(v, g);
 }
 
-// 某类按键的颜色：主题 > 自定义配色 > iOS 26 风格默认色。底色一律预混成不透明，渐变对象也缓存。每代设置每类只算一次
+// 某类按键的颜色：主题 > 自定义配色 > iOS 26 风格默认色。底色一律预混成不透明，渐变对象也缓存。每代设置每类只算一次（调用方持锁）
 static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space) {
     NSString *ck = [NSString stringWithFormat:@"%d%d%d", light, func, space];
     NSDictionary *hit = gKeyStyleCache[ck];
@@ -2104,9 +2231,9 @@ static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space) {
     NSInteger th = [KKP(@"Theme") integerValue];
     NSArray *themes = KKThemes();
     if (th > 0 && th < (NSInteger)themes.count) {
+        // 主题优先（iOS 26 风格开着也以主题色为准）
         NSArray *tc = themes[th]; NSInteger o = light ? 0 : 3;
         UIColor *c = KKParseRGBA(tc[o + (func ? 1 : 0)]);
-        // 浓度调节：按 ThemeFuncAlpha/ThemeCharAlpha 缩放 alpha（上限 1）
         double mul = KKD(func ? @"ThemeFuncAlpha" : @"ThemeCharAlpha") / 100.0;
         if (mul <= 0) mul = 1;
         if (c) bg = [c colorWithAlphaComponent:MIN(MAX(CGColorGetAlpha(c.CGColor) * mul, 0.05), 1.0)];
@@ -2128,39 +2255,89 @@ static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space) {
         UIKBGradient *g = KKKeyGradient(KKBlend(bg, base));
         if (g) st[@"g"] = g;
     }
-    gKeyStyleCache[ck] = st;
+    if (gKeyStyleCache) gKeyStyleCache[ck] = st;
     return st;
 }
 
+// 九宫格这类小键盘：按键少（10~22 个）、正好 5 列。返回最左列 / 最右列的 x，用来把两侧整列算作功能键
+static BOOL KKTenKeyColumns(UIKBTree *kp, CGFloat *minX, CGFloat *maxX) {
+    NSArray *keys = [kp respondsToSelector:@selector(keys)] ? kp.keys : nil;
+    if (keys.count < 10 || keys.count > 22) return NO;
+    NSMutableSet *cols = [NSMutableSet set];
+    CGFloat lo = CGFLOAT_MAX, hi = -CGFLOAT_MAX;
+    for (UIKBTree *k in keys) {
+        if (![k respondsToSelector:@selector(frame)]) continue;
+        CGRect f = k.frame;
+        if (CGRectIsEmpty(f)) continue;
+        [cols addObject:@(lround(f.origin.x / 4))];
+        lo = MIN(lo, CGRectGetMinX(f)); hi = MAX(hi, CGRectGetMaxX(f));
+    }
+    if (cols.count < 5 || cols.count > 6) return NO;
+    *minX = lo; *maxX = hi;
+    return YES;
+}
+static BOOL KKHasHan(NSString *s) {
+    for (NSUInteger i = 0; i < s.length; i++) { unichar c = [s characterAtIndex:i]; if (c >= 0x4E00 && c <= 0x9FFF) return YES; }
+    return NO;
+}
+// 按键分类：0 字符键 1 功能键 2 空格。先看系统的交互类型（字符 / 弹出变体 / 轻扫 都算字符），
+// 九宫格两侧整列和带汉字的键（选拼音）算功能键；拿不到交互类型时退回按名字判断
+static int KKKeyClass(NSString *kid, UIKBTree *key, UIKBTree *kp) {
+    if ([kid isEqualToString:@"space"]) return 2;
+    int it = [key respondsToSelector:@selector(interactionType)] ? [key interactionType] : -1;
+    if (it == 15) return 2;
+    if (it < 0) return KKIsFuncKey(kid, key, kp) ? 1 : 0;
+    BOOL str = (it == 1 || it == 2 || it == 16);
+    if (!str) return 1;
+    CGFloat lo = 0, hi = 0;
+    if (KKTenKeyColumns(kp, &lo, &hi)) {
+        CGRect f = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
+        if (!CGRectIsEmpty(f) && (CGRectGetMinX(f) <= lo + 2 || CGRectGetMaxX(f) >= hi - 2)) return 1;
+        NSString *ds = [key respondsToSelector:@selector(displayString)] ? key.displayString : nil;
+        if (KKHasHan(ds)) return 1;
+    }
+    return 0;
+}
+
+static BOOL KKLookActive(void) {
+    if (!KKOn()) return NO;
+    return gStyle26 || KKB(@"ColorsEnabled") || KKB(@"TextureKeys") || [KKP(@"Theme") integerValue] > 0;
+}
+
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
-    if (!t || !KKOn()) return;
-    BOOL colors = KKB(@"ColorsEnabled"), texture = KKB(@"TextureKeys");
-    NSInteger th = [KKP(@"Theme") integerValue];
-    if (!colors && !texture && !gStyle26 && th <= 0) return;
-    BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
-    NSString *LD = light ? @"L" : @"D";
-    NSString *kid = KKKeyID(key);
-    BOOL func = KKIsFuncKey(kid, key, kp);
-    BOOL space = [kid isEqualToString:@"space"];
+    if (!t || !key || !KKLookActive()) return;
+    if (![t isKindOfClass:%c(UIKBRenderTraits)]) return;
+    if (!gTraitLock) return;
+    @synchronized (gTraitLock) {
     @try {
-        if (gStyle26) KKStripShadow(t);
+        BOOL colors = KKB(@"ColorsEnabled"), texture = KKB(@"TextureKeys");
+        BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
+        NSString *LD = light ? @"L" : @"D";
+        NSString *kid = KKKeyID(key);
+        int cls = KKKeyClass(kid, key, kp);
+        BOOL space = cls == 2;
+        // 主题 / 自定义配色里，中文键盘的空格按功能键配色；iOS 26 默认色里空格永远白色
+        BOOL func = cls == 1 || (space && KKIsFuncKey(@"space", key, kp));
         NSDictionary *st = KKKeyStyle(light, func, space);
         UIKBGradient *g = st[@"g"];
-        if (g) KKColorTraitsTree(t, g, [NSMutableSet set]);
+        if (g) KKColorTraitsTree(t, g);
         NSString *fg = st[@"fg"];
         if (fg) {
             t.symbolStyle.textColor = fg; t.symbolStyle.textOpacity = 1;
             t.fallbackSymbolStyle.textColor = fg;
-            for (UIKBTextStyle *ts in (t.secondarySymbolStyles ?: @[])) ts.textColor = fg;
+            for (UIKBTextStyle *ts in [t.secondarySymbolStyles copy] ?: @[]) ts.textColor = fg;
         }
+        NSInteger sm = colors ? [KKP(@"ShadowMode") integerValue] : 0;
+        // iOS 26 风格：除非自定义了阴影，一律无阴影
+        if (gStyle26 && sm != 2) KKStripShadow(t);
         // 阴影：0 跟随系统 1 关闭 2 自定义；质感按键默认加一点描边和阴影（选了主题时不改）
         if (!st[@"theme"]) {
-            NSInteger sm = colors ? [KKP(@"ShadowMode") integerValue] : 0;
             double sw = colors ? KKD(@"StrokeW") : 0;
             if (texture && sw <= 0) sw = 0.5;
             if (sm != 0 || sw > 0 || texture) {
+                NSArray *all = [t.renderEffects copy] ?: @[];
                 NSMutableArray *keep = [NSMutableArray array];
-                for (id e in t.renderEffects ?: @[]) {
+                for (id e in all) {
                     BOOL isShadow = [e isKindOfClass:%c(UIKBShadowEffect)];
                     BOOL isEdge = [e isKindOfClass:%c(UIKBEdgeEffect)];
                     if (isShadow && sm != 0) continue;
@@ -2181,9 +2358,93 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                 }
             }
         }
-        // 键盘缓存按 hashString 存图：带上浅深色、按键类别和外观指纹（全是稳定值），改设置后不会拿到旧图
-        if ([t respondsToSelector:@selector(setHashString:)]) t.hashString = [NSString stringWithFormat:@"%@|kk%@%d%d|%@", t.hashString ?: @"", LD, func, space, gLookSig];
+        // 键盘缓存按 hashString 存图：带上浅深色、按键类别和外观指纹；同一个 traits 被处理多次时不重复追加
+        if ([t respondsToSelector:@selector(setHashString:)]) {
+            NSString *hs = t.hashString ?: @"";
+            NSRange r = [hs rangeOfString:@"|kk"];
+            if (r.location != NSNotFound) hs = [hs substringToIndex:r.location];
+            t.hashString = [NSString stringWithFormat:@"%@|kk%@%d%d_%@", hs, LD, func, space, gLookSig];
+        }
     } @catch (NSException *e) {}
+    }
+}
+
+// 缓存 key 带上外观指纹：键盘图片缓存（整块键盘图 / 单键图）是按这些 key 存的，
+// 不带的话改了外观、换了版本还会拿到旧图（之前的系统灰键、带阴影的图）
+static NSString *KKSigSuffixed(NSString *k) {
+    if (![k isKindOfClass:NSString.class] || !KKOn()) return k;
+    NSString *suf = [@"_" stringByAppendingString:gLookSig];
+    if ([k hasSuffix:suf]) return k;
+    return [k stringByAppendingString:suf];
+}
+
+// 有的渲染工厂子类自己重写了 traitsForKey:onKeyplane:（可能在父类之后又改颜色 / 加阴影），
+// 只钩父类不够：把 UIKitCore 里所有自己实现了这个方法的 UIKBRenderFactory 子类都钩上，保证我们最后改
+static void KKHookFactorySubclasses(void) {
+    Class base = objc_getClass("UIKBRenderFactory");
+    if (!base) return;
+    Dl_info info;
+    Method bm = class_getInstanceMethod(base, @selector(traitsForKey:onKeyplane:));
+    if (!bm || !dladdr((void *)method_getImplementation(bm), &info) || !info.dli_fname) return;
+    unsigned int n = 0;
+    const char **names = objc_copyClassNamesForImage(info.dli_fname, &n);
+    if (!names) return;
+    SEL sel = @selector(traitsForKey:onKeyplane:), hsel = NSSelectorFromString(@"hashStringElement");
+    for (unsigned int i = 0; i < n; i++) {
+        if (strncmp(names[i], "UIKBRenderFactory", 17) != 0 || strcmp(names[i], "UIKBRenderFactory") == 0) continue;
+        Class c = objc_getClass(names[i]);
+        if (!c) continue;
+        BOOL sub = NO;
+        for (Class s = class_getSuperclass(c); s; s = class_getSuperclass(s)) if (s == base) { sub = YES; break; }
+        if (!sub) continue;
+        unsigned int mc = 0;
+        Method *ms = class_copyMethodList(c, &mc);
+        Method own = NULL, ownH = NULL;
+        for (unsigned int j = 0; j < mc; j++) {
+            if (method_getName(ms[j]) == sel) own = ms[j];
+            else if (method_getName(ms[j]) == hsel) ownH = ms[j];
+        }
+        free(ms);
+        if (own) {
+            IMP *slot = (IMP *)calloc(1, sizeof(IMP));
+            IMP rep = imp_implementationWithBlock(^id(id me, id key, id kp) {
+                id t = ((id (*)(id, SEL, id, id))*slot)(me, sel, key, kp);
+                KKApplyKeyTraits((UIKBRenderFactory *)me, t, key, kp);
+                return t;
+            });
+            *slot = method_setImplementation(own, rep);
+        }
+        if (ownH) {
+            IMP *slot = (IMP *)calloc(1, sizeof(IMP));
+            IMP rep = imp_implementationWithBlock(^id(id me) { return KKSigSuffixed(((id (*)(id, SEL))*slot)(me, hsel)); });
+            *slot = method_setImplementation(ownH, rep);
+        }
+    }
+    free(names);
+}
+
+// 外观变了：让已经画好的键盘重新取图（缓存 key 已变，会重新渲染）
+static void KKRedrawKeyplanes(void) {
+    Class kpv = objc_getClass("UIKBKeyplaneView"), star = objc_getClass("UIKeyboardLayoutStar");
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if (![sc isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)sc).windows) {
+            if (!KKIsKeyboardWindow(w)) continue;
+            NSMutableArray *q = [w.subviews mutableCopy];
+            NSUInteger i = 0;
+            while (i < q.count && i < 800) {
+                UIView *v = q[i++];
+                if ((kpv && [v isKindOfClass:kpv]) || (star && [v isKindOfClass:star])) {
+                    @try {
+                        if ([v respondsToSelector:@selector(purgeLayerContents)]) ((void (*)(id, SEL))objc_msgSend)(v, @selector(purgeLayerContents));
+                    } @catch (NSException *e) {}
+                    [v.layer setNeedsDisplay]; [v setNeedsDisplay]; [v setNeedsLayout];
+                    if (kpv && [v isKindOfClass:kpv]) continue;
+                }
+                [q addObjectsFromArray:v.subviews];
+            }
+        }
+    }
 }
 
 %group Look
@@ -2193,12 +2454,27 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
     KKApplyKeyTraits((UIKBRenderFactory *)self, t, key, kp);
     return t;
 }
+- (id)hashStringElement { return KKSigSuffixed(%orig); }
 - (double)keyCornerRadius {
     double r = %orig;
     if (gStyle26) return MAX(r, 9.5);   // iOS 26：更圆的按键
     if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
     return r;
 }
+%end
+%hook UIKBKeyplaneView
+- (id)cacheKey { return KKSigSuffixed(%orig); }
+- (id)cacheIdentifierForKey:(id)key withState:(int)state { return KKSigSuffixed(%orig); }
+- (id)cacheKeysForRenderFlags:(id)flags {
+    id r = %orig;
+    if (![r isKindOfClass:NSArray.class] || !KKOn()) return r;
+    NSMutableArray *a = [NSMutableArray arrayWithCapacity:[r count]];
+    for (id k in r) [a addObject:KKSigSuffixed(k) ?: k];
+    return a;
+}
+%end
+%hook UIKBKeyView
+- (id)cacheKey { return KKSigSuffixed(%orig); }
 %end
 
 // 键盘背后的宿主视图：直角模式铺键盘同色；圆角模式铺「键盘后面 App 的颜色」，圆角处不会露出宿主默认的黑底
@@ -2245,6 +2521,7 @@ static UIColor *KKSampleBehind(CGPoint screenPt, UITraitCollection *tc) {
 @property CGSize size;
 @property NSInteger gen;
 @property BOOL tb, dark, appAcc;
+@property CGFloat avTop, avH;
 @property (strong) UIColor *hostColor;
 @end
 @implementation KKBDState
@@ -2306,13 +2583,21 @@ static void KKLayoutBackdrop(UIView *bdv) {
     CGRect mine = bdv.window ? [bdv convertRect:bdv.bounds toView:nil] : CGRectZero;
     BOOL tbOn = gToolbarShowing && !gToolbarHidden;
     KKBDState *st = objc_getAssociatedObject(bdv, kKKBDStateKey);
+    // 候选栏（工具栏共用的那一行）在不在键盘面板正上方：直接看它的位置
+    UIView *av = gAV;
+    BOOL avOK = av && av.window && av.window == bdv.window && !av.hidden && av.alpha > 0.05 && av.bounds.size.height > 20 && ![bdv isDescendantOfView:av];
+    CGRect avf = avOK ? [av convertRect:av.bounds toView:nil] : CGRectZero;
     BOOL fresh = st && st.gen == gPrefsGen && st.dark == dark && st.tb == tbOn && fabs(st.top - mine.origin.y) < 0.5 &&
-                 CGSizeEqualToSize(st.size, b.size) && CGRectEqualToRect(st.kb, gKBFrame);
+                 CGSizeEqualToSize(st.size, b.size) && CGRectEqualToRect(st.kb, gKBFrame) &&
+                 fabs(st.avTop - avf.origin.y) < 0.5 && fabs(st.avH - avf.size.height) < 0.5;
     if (!fresh) {
         // 位置 / 大小 / 设置变了才重新判断（BFS + 取色只在这里做）
         if (!st) { st = [KKBDState new]; objc_setAssociatedObject(bdv, kKKBDStateKey, st, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         st.gen = gPrefsGen; st.dark = dark; st.tb = tbOn; st.top = mine.origin.y; st.size = b.size; st.kb = gKBFrame;
+        st.avTop = avf.origin.y; st.avH = avf.size.height;
         BOOL appAcc = NO;
+        // 候选栏贴在面板上方（或和面板上沿重叠）：面板顶部直角接上，圆角交给候选栏
+        if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 3 && avf.origin.y < mine.origin.y - 3) appAcc = YES;
         // 在键盘窗口里找：有没有别的条（App 的附件栏）正好贴在键盘顶上
         if (host && bdv.window) {
             CGFloat top = mine.origin.y;
@@ -2344,7 +2629,9 @@ static void KKLayoutBackdrop(UIView *bdv) {
     }
     BOOL joined = tbOn || st.appAcc;
     if (gDebug) gDiagBD = [NSString stringWithFormat:@"面板顶%.0f 键盘顶%.0f 宿主%d 接上%d 圆角%d", mine.origin.y, gKBFrame.origin.y, host != nil, joined, round];
-    panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
+    // iOS 26 风格、上面没有别的行：面板顶边往上抬 10pt，最外侧按键不会戳出圆角
+    CGFloat lift = (!joined && round && gStyle26) ? 10 : 0;
+    panel.frame = CGRectMake(0, joined ? -1 : -lift, b.size.width, b.size.height + (joined ? 1 : lift) + 40);   // 铺满屏幕宽
     panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     panel.layer.cornerRadius = (joined || !round) ? 0 : KKTopRadius();
     if (!round) {
@@ -2382,7 +2669,10 @@ static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, co
     NSString *oldLook = gLookSig;
     BOOL fromNotify = (n != NULL);
     KKLoadPrefs();   // 里面 gPrefsGen 加一
-    if (![oldLook isEqualToString:gLookSig]) dispatch_async(dispatch_get_main_queue(), ^{ @try { [[%c(UIKeyboardCache) sharedInstance] purge]; } @catch (NSException *e) {} });
+    if (![oldLook isEqualToString:gLookSig]) dispatch_async(dispatch_get_main_queue(), ^{
+        @try { [[%c(UIKeyboardCache) sharedInstance] purge]; } @catch (NSException *e) {}
+        KKRedrawKeyplanes();   // 已经画好的键盘按新外观重画（缓存 key 带外观指纹，不会再拿旧图）
+    });
     dispatch_async(dispatch_get_main_queue(), ^{
         for (KKToolbar *t in gToolbars.allObjects) [t setNeedsLayout];
         for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
@@ -2464,6 +2754,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         %init(Swipe);
         %init(Dock);
         %init(Look);
+        KKHookFactorySubclasses();
         if (!gSB) {
             %init(App);
             Class wk = objc_getClass("WKContentView");
@@ -2477,7 +2768,18 @@ static void KKKeyboardDidShow(NSString *bid) {
         }
         NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
         [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
-        [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
+        [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            KKReloadIfStale();
+            // 每个 App 每个版本 + 外观只清一次键盘图片缓存（升级后不再显示旧版本画的键）
+            if (!gSB) {
+                NSString *mark = [NSString stringWithFormat:@"%@_%@", KKVERSION, gLookSig];
+                NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+                if (![[ud stringForKey:@"com.hark.keykit.purged"] isEqualToString:mark]) {
+                    [ud setObject:mark forKey:@"com.hark.keykit.purged"];
+                    @try { [[%c(UIKeyboardCache) sharedInstance] purge]; } @catch (NSException *e) {}
+                }
+            }
+        }];
         [nc addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
             dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout]; });

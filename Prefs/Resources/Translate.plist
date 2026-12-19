@@ -20,7 +20,7 @@
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>detail</key>
-			<string>PSListItemsController</string>
+			<string>KKListItemsController</string>
 			<key>key</key>
 			<string>TranslateTarget</string>
 			<key>kkColor</key>
@@ -64,7 +64,7 @@
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>detail</key>
-			<string>PSListItemsController</string>
+			<string>KKListItemsController</string>
 			<key>key</key>
 			<string>TranslateEngine</string>
 			<key>kkColor</key>
@@ -186,7 +186,7 @@
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>detail</key>
-			<string>PSListItemsController</string>
+			<string>KKListItemsController</string>
 			<key>key</key>
 			<string>AIOutput</string>
 			<key>kkColor</key>
