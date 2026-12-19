@@ -1,3 +1,4 @@
+#define KKVERSION @"2.3.0"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -238,6 +239,23 @@ static UIViewController *KKTopVC(void) {
     return vc;
 }
 
+static void KKDiag(NSString *msg) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindow *w = KKWindow();
+        if (!w) return;
+        UILabel *l = [UILabel new];
+        l.text = msg;
+        l.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
+        l.textColor = UIColor.whiteColor;
+        l.backgroundColor = [UIColor colorWithWhite:0 alpha:0.85];
+        l.numberOfLines = 0;
+        l.layer.cornerRadius = 8; l.clipsToBounds = YES;
+        CGSize sz = [l sizeThatFits:CGSizeMake(w.bounds.size.width - 20, 600)];
+        l.frame = CGRectMake(10, w.safeAreaInsets.top + 4, w.bounds.size.width - 20, sz.height + 8);
+        [w addSubview:l];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [l removeFromSuperview]; });
+    });
+}
 static void KKToast(NSString *msg) {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIWindow *w = KKWindow();
@@ -955,7 +973,8 @@ static void KKNoteToolbarShowing(BOOL unused) {
 - (void)rebuild;
 @end
 
-static BOOL gMakeEmbedded;   // 下一个 KKToolbar 是嵌进候选栏下方的
+static BOOL gMakeEmbedded;
+static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-";   // 下一个 KKToolbar 是嵌进候选栏下方的
 static CGFloat KKRowH(void) { return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40; }   // 按键风格：和字母键同一行距
 static NSInteger KKRowCount(void) { NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
@@ -1174,7 +1193,7 @@ static void KKLayoutEmbedded(UIView *av) {
     CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
     CGFloat base = H - extra;
     gDbgEmbL++;
-    if (extra <= 0 || base < 30) { tb.hidden = YES; return; }   // 高度没加上（比如这个键盘没有候选栏）就不显示
+    if (extra <= 0 || base < 30) { tb.hidden = YES; gDiagAV = [NSString stringWithFormat:@"未加高 H%.0f ex%.0f 想要%d", H, extra, KKEmbedWanted()]; return; }   // 高度没加上（比如这个键盘没有候选栏）就不显示
     gDbgEmbOK++;
     if (!tb) {
         gMakeEmbedded = YES;
@@ -1203,6 +1222,12 @@ static void KKLayoutEmbedded(UIView *av) {
     if (expanded) { tb.hidden = YES; return; }
     tb.hidden = NO;
     id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
+    NSMutableString *d = [NSMutableString stringWithFormat:@"H%.0f ex%.0f |", H, extra];
+    for (UIView *sv in av.subviews) {
+        [d appendFormat:@" %@:%.0f/%.0f", [NSStringFromClass(sv.class) stringByReplacingOccurrencesOfString:@"TUISystemInputAssistant" withString:@"~"], sv.frame.origin.y, sv.frame.size.height];
+        for (UIView *c in sv.subviews) [d appendFormat:@"[%@:%.0f/%.0f]", [NSStringFromClass(c.class) substringToIndex:MIN((NSUInteger)10, NSStringFromClass(c.class).length)], c.frame.origin.y, c.frame.size.height];
+    }
+    gDiagAV = d;
     KKSquashAssist(av, tb, bd, H, base, extra, 0);
     tb.frame = CGRectMake(0, base, W, extra);
     [av bringSubviewToFront:tb];
@@ -1230,10 +1255,11 @@ static BOOL KKIsDoneBar(UIView *acc) {
 %hook UIInputViewSet
 // 所有输入附件栏最后都汇总到这里：网页输入框的「完成」条（WebKit 自带的或浏览器自己加的）在这里拿掉
 - (id)initWithInputView:(id)iv accessoryView:(id)acc assistantView:(id)asv isKeyboard:(BOOL)kb {
+    if (acc) gDiagAcc = [NSString stringWithFormat:@"%@ r=%@", NSStringFromClass([acc class]), NSStringFromClass([KKInputResponder() class])];
     if (acc && KKOn() && KKEmbedMode() && KKB(@"HideWebBar")) {
         UIResponder *r = KKInputResponder();
         Class wk = objc_getClass("WKContentView");
-        if ((wk && [r isKindOfClass:wk]) || [NSStringFromClass([acc class]) containsString:@"FormAccessory"] || KKIsDoneBar(acc)) acc = nil;
+        if ((wk && [r isKindOfClass:wk]) || [NSStringFromClass([acc class]) containsString:@"FormAccessory"] || KKIsDoneBar(acc)) { acc = nil; gDiagAcc = [gDiagAcc stringByAppendingString:@" 已去掉"]; }
     }
     return %orig(iv, acc, asv, kb);
 }
@@ -1711,6 +1737,7 @@ static const void *kKKPanelKey = &kKKPanelKey;
             if (KKEmbedMode() && gKBFrame.origin.y < myTop - 3) appAcc = YES;
         }
         BOOL joined = (gToolbarShowing && !gToolbarHidden) || appAcc;
+        gDiagBD = [NSString stringWithFormat:@"面板顶%.0f 键盘顶%.0f 宿主%d 接上%d", self.window ? [self convertRect:self.bounds toView:nil].origin.y : -1, gKBFrame.origin.y, host != nil, joined];
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         panel.layer.cornerRadius = joined ? 0 : 22;
@@ -1796,6 +1823,15 @@ static void KKReloadIfStale(void) {
                 (void)before;
                 objc_setAssociatedObject(r, kTried, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 [r reloadInputViews];
+            });
+        }];
+        // 诊断：开着调试时每次弹键盘都把关键数据贴在屏幕上方 8 秒，方便截图
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            if (!KKB(@"Debug")) return;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                NSString *ver = [[NSBundle bundleWithPath:@"/Library/PreferenceBundles/KeyKitPrefs.bundle"] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
+                KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD]);
+                (void)ver;
             });
         }];
         // 调试：每个 App 第一次弹键盘时提示加载状态（设置里可关）
