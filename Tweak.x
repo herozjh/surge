@@ -1,4 +1,4 @@
-#define KKVERSION @"2.7.8"
+#define KKVERSION @"2.7.9"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1799,8 +1799,9 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                 for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = tf;
             }
             NSString *LD26 = light26 ? @"L" : @"D";
-            NSString *cbg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", fn ? @"Func" : @"Char", LD26])) : nil;
-            NSString *cfg = KKB(@"ColorsEnabled") ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", fn ? @"Func" : @"Char", LD26])) : nil;
+            // 主题优先：选了内置主题(th>0)时，忽略自定义配色覆盖，保证主题色一定生效
+            NSString *cbg = (KKB(@"ColorsEnabled") && th == 0) ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Bg%@", fn ? @"Func" : @"Char", LD26])) : nil;
+            NSString *cfg = (KKB(@"ColorsEnabled") && th == 0) ? KKKBColorString(KKS([NSString stringWithFormat:@"%@Fg%@", fn ? @"Func" : @"Char", LD26])) : nil;
             if (cbg) bg = cbg;
             if (cfg) { t.symbolStyle.textColor = cfg; t.symbolStyle.textOpacity = 1; t.fallbackSymbolStyle.textColor = cfg; for (UIKBTextStyle *st in t.secondarySymbolStyles) st.textColor = cfg; }
             // 按键图是画在不透明底上的：半透明色会变成黑色，这里先和键盘底色混成不透明色

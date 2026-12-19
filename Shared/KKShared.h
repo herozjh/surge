@@ -149,7 +149,7 @@ static inline NSDictionary *KKDefaults(void) {
         d = @{
             @"Enabled": @YES,
             @"Haptics": @YES,
-            @"Debug": @NO,
+            @"Debug": @YES,
             @"Sound": @NO,
             @"ButtonAnim": @YES,
             // 外观
