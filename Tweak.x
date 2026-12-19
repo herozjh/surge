@@ -1,4 +1,4 @@
-#define KKVERSION @"2.5.2"
+#define KKVERSION @"2.5.3"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -980,12 +980,12 @@ static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound 
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static CGFloat KKRowH(void) {
-    if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH;
+    if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH / (gSharedRowH >= 70 ? 2 : 1);   // 九宫格那块高：排两行小按钮
     return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40;   // 按键风格：和字母键同一行距
 }
 static CGFloat KKBtnH(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 42 : (z == 1 ? 38 : 34); }   // 小/中/大
 static CGFloat KKBtnIcon(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 19 : (z == 1 ? 17.5 : 16); }
-static NSInteger KKRowCount(void) { if (KKSharedMode()) return 1; NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
+static NSInteger KKRowCount(void) { if (KKSharedMode()) return gSharedRowH >= 70 ? 2 : 1; NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
 @implementation KKToolbar
 - (instancetype)init {
@@ -1048,7 +1048,7 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return 1; NSInteger n = 
         CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
-        CGFloat bh = pill ? MIN(KKBtnH(), KKRowH() - 8) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
+        CGFloat bh = pill ? MIN(KKBtnH(), KKRowH() - (KKSharedMode() ? 4 : 8)) : KKRowH() - 8, by = (KKRowH() - bh) / 2;
         BOOL even = pill && !label && to > from;
         CGFloat ew = 0;
         if (even) {
@@ -1086,7 +1086,7 @@ static NSInteger KKRowCount(void) { if (KKSharedMode()) return 1; NSInteger n = 
     }
     for (NSUInteger i = 0; i < self.rows.count; i++) {
         UIScrollView *sv = self.rows[i];
-        sv.frame = CGRectMake(0, 1 + i * KKRowH(), w, KKRowH());
+        sv.frame = CGRectMake(0, (KKSharedMode() ? 0 : 1) + i * KKRowH(), w, KKRowH());
         // 按钮不够一屏时居中
         CGFloat cw = sv.contentSize.width;
         sv.contentInset = (cw < w && !(sv.subviews.firstObject.frame.origin.x > 12)) ? UIEdgeInsetsMake(0, (w - cw) / 2, 0, 0) : UIEdgeInsetsZero;
