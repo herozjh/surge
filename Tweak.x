@@ -1,4 +1,4 @@
-#define KKVERSION @"2.8.5"
+#define KKVERSION @"2.8.6"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1917,7 +1917,6 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
 }
 - (double)keyCornerRadius {
     double r = %orig;
-    if (KKOn() && KKB(@"LiquidGlass")) return MAX(r, 14.0);
     if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
     return r;
 }
@@ -1989,22 +1988,11 @@ static const void *kKKPanelKey = &kKKPanelKey;
         }
         BOOL joined = (gToolbarShowing && !gToolbarHidden) || appAcc;
         gDiagBD = [NSString stringWithFormat:@"面板顶%.0f 键盘顶%.0f 宿主%d 接上%d", self.window ? [self convertRect:self.bounds toView:nil].origin.y : -1, gKBFrame.origin.y, host != nil, joined];
-        if (liquid) {
-            // iOS26/27 悬浮毛玻璃卡片：四边留缝，四角全圆，底部也圆
-            CGFloat m = 4, bot = 10;
-            panel.frame = CGRectMake(m, 2, b.size.width - m * 2, b.size.height - bot);
-            panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
-            panel.layer.cornerRadius = 26;
-        } else {
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         panel.layer.cornerRadius = (joined || !KKB(@"GlassTopRound")) ? 0 : 22;   // 很多 App 键盘后面是黑的，默认直角
-        }   // 很多 App 键盘后面是黑的，默认直角
         // 一路往上把祖先视图的圆角去掉（有的系统容器自带圆角，角上会漏出黑底），顺便记进调试信息
-        if (liquid) {
-            // 悬浮卡片四周留缝：宿主底色设成透明，让缝隙透出下面的内容/毛玻璃
-            host.backgroundColor = [UIColor clearColor];
-        } else if (!KKB(@"GlassTopRound")) {
+        if (!KKB(@"GlassTopRound")) {
             NSMutableString *rd = [NSMutableString string];
             for (UIView *a = self; a && ![a isKindOfClass:UIWindow.class]; a = a.superview) {
                 if (a.layer.cornerRadius > 0.5) { [rd appendFormat:@"%@=%.0f ", NSStringFromClass(a.class), a.layer.cornerRadius]; a.layer.cornerRadius = 0; }
@@ -2018,7 +2006,7 @@ static const void *kKKPanelKey = &kKKPanelKey;
             if (rd.length) gDiagRound = rd;
         }
         // 键盘背后那层宿主默认是黑的，系统某些圆角/缝隙会漏出来：直角模式下给它铺上和键盘一样的底色
-        if (host && !liquid && !KKB(@"GlassTopRound")) host.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+        if (host && !KKB(@"GlassTopRound")) host.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
             return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.82 green:0.835 blue:0.86 alpha:1];
         }];
         ev.frame = panel.bounds; tint.frame = panel.bounds;
