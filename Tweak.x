@@ -1,4 +1,4 @@
-#define KKVERSION @"2.5.3"
+#define KKVERSION @"2.5.4"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -152,6 +152,7 @@ static NSArray *KKA(NSString *k) { id v = KKP(k); return [v isKindOfClass:NSArra
 static BOOL KKOn(void) { return KKB(@"Enabled"); }
 static CGFloat KKBtnIcon(void);
 static CGFloat KKBtnH(void);
+static NSInteger KKRowCount(void);
 
 #pragma mark - 小工具
 
@@ -980,12 +981,12 @@ static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound 
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
 static CGFloat KKRowH(void) {
-    if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH / (gSharedRowH >= 70 ? 2 : 1);   // 九宫格那块高：排两行小按钮
+    if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH / KKRowCount();
     return [KKP(@"ToolbarStyle") integerValue] == 0 ? 54 : 40;   // 按键风格：和字母键同一行距
 }
 static CGFloat KKBtnH(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 42 : (z == 1 ? 38 : 34); }   // 小/中/大
 static CGFloat KKBtnIcon(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 19 : (z == 1 ? 17.5 : 16); }
-static NSInteger KKRowCount(void) { if (KKSharedMode()) return gSharedRowH >= 70 ? 2 : 1; NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
+static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 70 && [KKP(@"ToolbarRows") integerValue] >= 2) ? 2 : 1;   // 共用时按设置的行数，地方不够就一行 NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
 @implementation KKToolbar
 - (instancetype)init {
