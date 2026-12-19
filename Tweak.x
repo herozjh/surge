@@ -1466,9 +1466,22 @@ static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
     box.hidden = NO;
     CGFloat left = 12, right = W - 12;
     CGFloat cy = 22;
-    if (globe && !globe.hidden) { CGRect f = [globe convertRect:globe.bounds toView:self]; left = CGRectGetMaxX(f) + 4; cy = CGRectGetMidY(f); }
-    if (mic && !mic.hidden) { CGRect f = [mic convertRect:mic.bounds toView:self]; right = CGRectGetMinX(f) - 4; cy = CGRectGetMidY(f); }
-    if (globe && cy == 22) cy = CGRectGetMidY([globe convertRect:globe.bounds toView:self]);
+    // 对齐到地球图标本身的中心（按钮的点击区域比图标高，用它的中心会偏下）
+    CGFloat (^glyphY)(UIView *) = ^CGFloat(UIView *c) {
+        UIView *best = nil;
+        NSMutableArray *q = [NSMutableArray arrayWithObject:c];
+        while (q.count) {
+            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+            if (v != c && !v.hidden && v.bounds.size.width > 4 && v.bounds.size.height > 4 &&
+                (([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image) || v.layer.contents)) { best = v; break; }
+            [q addObjectsFromArray:v.subviews];
+        }
+        UIView *t = best ?: c;
+        return CGRectGetMidY([t convertRect:t.bounds toView:self]);
+    };
+    BOOL haveY = NO;
+    if (globe) { CGRect f = [globe convertRect:globe.bounds toView:self]; if (!globe.hidden) left = CGRectGetMaxX(f) + 4; cy = glyphY(globe); haveY = YES; }
+    if (mic && !mic.hidden) { CGRect f = [mic convertRect:mic.bounds toView:self]; right = CGRectGetMinX(f) - 4; if (!haveY) cy = glyphY(mic); }
     CGFloat avail = MAX(0, right - left);
     NSUInteger n = box.buttons.count;
     NSUInteger slots = MIN((NSUInteger)per, MAX(n, (NSUInteger)1));
