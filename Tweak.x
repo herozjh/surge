@@ -1,4 +1,4 @@
-#define KKVERSION @"2.4.0"
+#define KKVERSION @"2.4.1"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1215,7 +1215,7 @@ static void KKLayoutEmbedded(UIView *av) {
         int guard = 0;
         while (q.count && guard++ < 400) {
             UIView *v = q.firstObject; [q removeObjectAtIndex:0];
-            if (v.hidden || v.alpha < 0.05 || v == tb || [v isDescendantOfView:av]) continue;
+            if (v.hidden || v.alpha < 0.05 || v == tb || [v isDescendantOfView:tb]) continue;
             NSString *cn = NSStringFromClass(v.class);
             if ([cn containsString:@"Candidate"]) {
                 CGRect f = [v convertRect:v.bounds toView:nil];
@@ -1797,7 +1797,7 @@ static const void *kKKPanelKey = &kKKPanelKey;
         gDiagBD = [NSString stringWithFormat:@"面板顶%.0f 键盘顶%.0f 宿主%d 接上%d", self.window ? [self convertRect:self.bounds toView:nil].origin.y : -1, gKBFrame.origin.y, host != nil, joined];
         panel.frame = CGRectMake(0, joined ? -1 : 0, b.size.width, b.size.height + (joined ? 1 : 0) + 40);   // 铺满屏幕宽
         panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-        panel.layer.cornerRadius = joined ? 0 : 22;
+        panel.layer.cornerRadius = (joined || !KKB(@"GlassTopRound")) ? 0 : 22;   // 很多 App 键盘后面是黑的，默认直角
         ev.frame = panel.bounds; tint.frame = panel.bounds;
         KKStyleGlassTint(tint, self.traitCollection);
     } else {
@@ -1896,7 +1896,7 @@ static void KKReloadIfStale(void) {
         }];
         // 诊断：开着调试时每次弹键盘都把关键数据贴在屏幕上方 8 秒，方便截图
         [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
-            if (!KKB(@"Debug")) return;
+            if (!KKB(@"Debug") || gSB) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSString *ver = [[NSBundle bundleWithPath:@"/Library/PreferenceBundles/KeyKitPrefs.bundle"] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
                 KKDiag([NSString stringWithFormat:@"KeyKit %@ %@ 位置%@ 嵌%d/%d/%d\n附件: %@\n候选栏: %@\n面板: %@", KKVERSION, bid, KKP(@"ToolbarPos"), gDbgEmbH, gDbgEmbL, gDbgEmbOK, gDiagAcc, gDiagAV, gDiagBD]);
