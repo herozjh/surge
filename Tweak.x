@@ -1,4 +1,4 @@
-#define KKVERSION @"2.5.6"
+#define KKVERSION @"2.5.7"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1688,7 +1688,12 @@ static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
         for (NSUInteger i = 0; i < n; i++) {
             KKButton *b = KKMakeButton(items[i], text, NO, 40);
             b.isDock = YES;
-            b.tintColor = UIColor.labelColor;
+            // 和系统地球/麦克风同一种灰
+            UIColor *dockC = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+                return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.88 alpha:1] : [UIColor colorWithRed:0.36 green:0.37 blue:0.40 alpha:1];
+            }];
+            b.tintColor = dockC;
+            [b setTitleColor:dockC forState:UIControlStateNormal];
             b.contentEdgeInsets = UIEdgeInsetsZero;
             b.imageEdgeInsets = UIEdgeInsetsZero; b.titleEdgeInsets = UIEdgeInsetsZero;
             if (text) { [b setImage:nil forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.6; }
