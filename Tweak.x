@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.2"
+#define KKVERSION @"2.10.3"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1112,6 +1112,7 @@ static NSString *KKPicPath(void) {
     for (NSArray *e in KKPicThemes()) if ([e[0] integerValue] == gPicTheme) return jbroot([NSString stringWithFormat:@"%@/%@.jpg", KKTHEMEDIR, e[2]]);
     return nil;
 }
+static void KKPicComputeAccent(void);
 static BOOL KKPicLoad(void) {
     if (!gPicTheme || !gPicLock) return NO;
     @synchronized (gPicLock) {
@@ -1159,6 +1160,7 @@ static BOOL KKPicLoad(void) {
                     CGContextDrawImage(g, CGRectMake(0, 0, 32, 24), base);
                     CGContextRelease(g);
                     gPicGridOK = YES;
+                    KKPicComputeAccent();
                     // 自定义背景图：按平均亮度判断深浅（深图用深色玻璃 + 白字）
                     if (gPicTheme == 200) {
                         double sum = 0;
@@ -1198,6 +1200,49 @@ static CGRect KKPicContentsRect(CGRect win) {
 }
 static CGFloat KKPicOpacity(void) { double o = KKD(@"BgOpacity"); if (o <= 0) o = 100; return MIN(MAX(o / 100.0, 0.2), 1.0); }
 // 某个按键（键盘平面坐标）正下方图片的平均色，和白色玻璃预混成不透明色
+// 2.10.3：「奶油渐变」画面主题（用户在预览图里选定）：从图里提一个主色，按键上浅下深渐变、功能键深一档、回车主色渐变、
+// 整个键盘叠一层主色、工具栏图标用主色
+static double gPicAcc[3]; static BOOL gPicAccOK; static NSInteger gPicAccGen;
+static UIColor *KKMix(UIColor *a, UIColor *b, CGFloat t) {
+    CGFloat r1 = 0, g1 = 0, b1 = 0, a1 = 1, r2 = 0, g2 = 0, b2 = 0, a2 = 1;
+    [a getRed:&r1 green:&g1 blue:&b1 alpha:&a1]; [b getRed:&r2 green:&g2 blue:&b2 alpha:&a2];
+    return [UIColor colorWithRed:r1 + (r2 - r1) * t green:g1 + (g2 - g1) * t blue:b1 + (b2 - b1) * t alpha:1];
+}
+static void KKPicComputeAccent(void) {
+    double binS[12] = {0}, binR[12] = {0}, binG[12] = {0}, binB[12] = {0};
+    for (int i = 0; i < 32 * 24; i++) {
+        double r = gPicGrid[i * 4] / 255.0, g = gPicGrid[i * 4 + 1] / 255.0, b = gPicGrid[i * 4 + 2] / 255.0;
+        double mx = MAX(r, MAX(g, b)), mn = MIN(r, MIN(g, b)), l = (mx + mn) / 2, d = mx - mn;
+        if (d < 0.02) continue;
+        double sat = d / (1 - fabs(2 * l - 1) + 1e-6);
+        double h = mx == r ? fmod((g - b) / d, 6) : mx == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        if (h < 0) h += 6;
+        int bin = MIN(11, (int)(h * 2));
+        double w = pow(MIN(sat, 1), 1.5) * (1 - fabs(l - 0.5));
+        binS[bin] += w; binR[bin] += r * w; binG[bin] += g * w; binB[bin] += b * w;
+    }
+    int best = -1; double bs = 0;
+    for (int k = 0; k < 12; k++) if (binS[k] > bs) { bs = binS[k]; best = k; }
+    UIColor *c;
+    if (best < 0) c = gPicDark ? KKRGB(0x5E7FB8) : KKRGB(0x4A78C2);
+    else {
+        UIColor *raw = [UIColor colorWithRed:binR[best] / bs green:binG[best] / bs blue:binB[best] / bs alpha:1];
+        CGFloat h = 0, sa = 0, br = 0, al = 1; [raw getHue:&h saturation:&sa brightness:&br alpha:&al];
+        sa = MIN(MAX(sa, 0.40), 0.70); br = gPicDark ? 0.72 : 0.68;
+        c = [UIColor colorWithHue:h saturation:sa brightness:br alpha:1];
+    }
+    CGFloat r = 0, g = 0, b = 0, a = 1; [c getRed:&r green:&g blue:&b alpha:&a];
+    gPicAcc[0] = r; gPicAcc[1] = g; gPicAcc[2] = b; gPicAccOK = YES; gPicAccGen++;
+}
+static UIColor *KKPicAccent(void) { return gPicAccOK ? [UIColor colorWithRed:gPicAcc[0] green:gPicAcc[1] blue:gPicAcc[2] alpha:1] : nil; }
+// 按键渐变两端：func 功能键（深一档）；返回 @[上, 下]
+static NSArray *KKPicKeyGrad(BOOL func) {
+    UIColor *ac = KKPicAccent(); if (!ac) return nil;
+    UIColor *W = UIColor.whiteColor, *K = UIColor.blackColor;
+    if (func) return @[KKMix(ac, W, gPicDark ? 0.10 : 0.30), KKMix(ac, K, gPicDark ? 0.25 : 0.10)];
+    return gPicDark ? @[KKMix(ac, W, 0.10), KKMix(ac, K, 0.40)] : @[KKMix(ac, W, 0.85), KKMix(ac, W, 0.65)];
+}
+static UIColor *KKPicCharFg(void) { UIColor *ac = KKPicAccent(); return (gPicDark || !ac) ? UIColor.whiteColor : KKMix(ac, UIColor.blackColor, 0.70); }
 static UIColor *KKPicKeyColor(CGRect f, BOOL greyFunc) {
     if (!KKPicLoad() || !gPicGridOK) return nil;
     CGRect U, KB; KKPicAreas(&U, &KB);
@@ -1291,6 +1336,17 @@ static void KKPicApply(UIView *container) {
     pv.frame = container.bounds;
     if ((__bridge CGImageRef)pv.layer.contents != gPicCG) pv.layer.contents = (__bridge id)gPicCG;
     pv.alpha = KKPicOpacity();
+    {   // 2.10.3：整块叠一层主色（奶油渐变）
+        CALayer *tl = nil; for (CALayer *l in pv.layer.sublayers) if ([l.name isEqualToString:@"kktint"]) tl = l;
+        UIColor *ac = KKPicAccent();
+        if (ac) {
+            if (!tl) { tl = [CALayer layer]; tl.name = @"kktint"; [pv.layer addSublayer:tl]; }
+            [CATransaction begin]; [CATransaction setDisableActions:YES];
+            tl.frame = pv.bounds;
+            tl.backgroundColor = [(gPicDark ? ac : KKMix(ac, UIColor.whiteColor, 0.6)) colorWithAlphaComponent:0.35].CGColor;
+            [CATransaction commit];
+        } else if (tl) [tl removeFromSuperlayer];
+    }
     if (!container.window) return;
     CGRect win = [container convertRect:container.bounds toView:nil];
     CGRect U, KB; KKPicAreas(&U, &KB);
@@ -1310,7 +1366,9 @@ static BOOL KKBlurWanted(void) {
 // 工具栏按钮的底色 / 图标色（动态色，每代设置只建一次）
 static NSArray *KKPillColors(void) {
     static NSArray *cached; static NSInteger gen = -1;
-    if (cached && gen == gPrefsGen) return cached;
+    static NSInteger agen = -1;
+    if (cached && gen == gPrefsGen && agen == gPicAccGen) return cached;
+    agen = gPicAccGen;
     BOOL ce = KKB(@"ColorsEnabled");
     // 2.9.78：用户要工具栏 / 底栏按钮和字母键一样（同底色、同圆角、底部阴影）：取字母键的配色，不再跟功能键灰
     UIColor *fl = ce ? KKHexColor(KKS(@"CharBgL")) : nil, *fd = ce ? KKHexColor(KKS(@"CharBgD")) : nil;
@@ -1318,6 +1376,11 @@ static NSArray *KKPillColors(void) {
     BOOL s26 = gStyle26, grey = NO;
     // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
     UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
+    NSArray *pg = gPicTheme ? KKPicKeyGrad(NO) : nil;   // 2.10.3：奶油渐变：工具栏按钮同字母键色，图标主色（暗图白）
+    if (pg) pic = KKMix(pg[0], pg[1], 0.5);
+    UIColor *picFg = pg ? (gPicDark ? UIColor.whiteColor : KKPicAccent()) : nil;
+    if (picFg && !tl) tl = picFg;
+    if (picFg && !td) td = picFg;
     UIColor *bg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         if (pic) return pic;
         BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
@@ -3460,6 +3523,7 @@ static void KKRoundGeometry(UIKBRenderTraits *t, double r) {
 }
 
 static const void *kKKAccentKey = &kKKAccentKey;
+static const void *kKKGrad2Key = &kKKGrad2Key;
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
     if (![t isKindOfClass:%c(UIKBRenderTraits)]) return;
@@ -3483,12 +3547,19 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
-            if (c) { g = KKKeyGradient(c); tag = KKRGBAString(c); pic = YES; }
+            NSArray *gr = KKPicKeyGrad(cls == 1);   // 2.10.3：奶油渐变（空格同字母键）
+            if (gr) {
+                c = KKMix(gr[0], gr[1], 0.5);
+                g = KKKeyGradient(c);
+                if (g) objc_setAssociatedObject(g, kKKGrad2Key, gr, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                tag = [NSString stringWithFormat:@"g%@%@", KKRGBAString(gr[0]), KKRGBAString(gr[1])]; pic = g != nil;
+            } else if (c) { g = KKKeyGradient(c); tag = KKRGBAString(c); pic = YES; }
             // 字色（2.9.7）：开了键盘配色且给当前浅/深外观设了字符键 / 功能键文字颜色 → 用用户字色；
             // 否则自动：暗图白字、亮图深字（回车在亮图上保持系统字色，禁用时的灰字不受影响）
             if (pic) {
                 UIColor *uf = colors ? KKHexColor(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD])) : nil;
                 if (uf) fg = KKRGBAString(uf);
+                else if (gr) fg = KKRGBAString(cls == 1 ? UIColor.whiteColor : KKPicCharFg());
                 else if (!ret || gPicDark) fg = gPicDark ? @"rgba(255,255,255,1.000000)" : @"rgba(20,20,22,1.000000)";
                 if (fg) tag = [tag stringByAppendingFormat:@"f%@", fg];   // 字色进缓存 key，改字色就重画
             }
@@ -3499,8 +3570,8 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
         // 2.9.98：系统蓝回车（前往 / 搜索 / 发送）：渐变对象保持系统的（带颜色名 → 位图按 RGB），只打标记，
         // 画渐变时（_drawLinearGradient 钩子）改填方案强调色
-        if (blue && colors) {
-            UIColor *ac = KKHexColor(KKS(light ? @"AccentL" : @"AccentD"));
+        if (blue && (colors || gPicTheme)) {
+            UIColor *ac = gPicTheme ? KKPicAccent() : KKHexColor(KKS(light ? @"AccentL" : @"AccentD"));
             if (ac) {
                 if (t.backgroundGradient) objc_setAssociatedObject(t.backgroundGradient, kKKAccentKey, ac, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 if ([t respondsToSelector:@selector(layeredBackgroundGradient)] && t.layeredBackgroundGradient)
@@ -3636,6 +3707,27 @@ static void KKRedrawKeyplanes(void) {
 }
 
 // 双保险：无名渐变（没有颜色名的 UIKBGradient / 丢了 _color 的 UIKBColorGradient）不让系统拿 NULL 去 UIKBGetNamedColor
+// 两色竖向渐变（上→下），按颜色缓存，永不释放；返回前多 retain 一次
+static CGGradientRef KKTwoCGGradient(UIColor *a, UIColor *b) {
+    static NSMutableDictionary *cache; static NSObject *lk;
+    static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; lk = [NSObject new]; });
+    NSString *k = [KKRGBAString(a) stringByAppendingString:KKRGBAString(b)];
+    @synchronized (lk) {
+        NSValue *v = cache[k];
+        CGGradientRef gr = v ? (CGGradientRef)v.pointerValue : NULL;
+        if (!gr) {
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGFloat r1 = 0, g1 = 0, b1 = 0, a1 = 1, r2 = 0, g2 = 0, b2 = 0, a2 = 1;
+            [a getRed:&r1 green:&g1 blue:&b1 alpha:&a1]; [b getRed:&r2 green:&g2 blue:&b2 alpha:&a2];
+            CGFloat comps[8] = {r1, g1, b1, 1, r2, g2, b2, 1}; CGFloat locs[2] = {0, 1};
+            gr = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
+            CGColorSpaceRelease(cs);
+            if (gr) cache[k] = [NSValue valueWithPointer:gr];
+        }
+        if (gr) CGGradientRetain(gr);
+        return gr;
+    }
+}
 // 强调色渐变（两端同色），按颜色缓存，永不释放
 static CGGradientRef KKAccentCGGradient(UIColor *c) {
     static NSMutableDictionary *cache; static NSObject *lk;
@@ -3643,13 +3735,14 @@ static CGGradientRef KKAccentCGGradient(UIColor *c) {
     NSString *k = KKRGBAString(c);
     @synchronized (lk) {
         NSValue *v = cache[k];
-        if (v) return (CGGradientRef)v.pointerValue;
+        if (v) { CGGradientRef cg = (CGGradientRef)v.pointerValue; CGGradientRetain(cg); return cg; }
         CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
         CGFloat r = 0, g = 0, b = 0, a = 1; [c getRed:&r green:&g blue:&b alpha:&a];
         CGFloat comps[8] = {r, g, b, a, r, g, b, a}; CGFloat locs[2] = {0, 1};
         CGGradientRef gr = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
         CGColorSpaceRelease(cs);
         if (gr) cache[k] = [NSValue valueWithPointer:gr];
+        if (gr) CGGradientRetain(gr);   // 和 KKFallbackCGGradient 一样多 retain 一次（调用方可能 release）
         return gr;
     }
 }
@@ -3658,7 +3751,7 @@ static CGGradientRef KKAccentCGGradient(UIColor *c) {
 - (CGGradientRef)CGGradient {
     // 2.9.99：挂了方案强调色的系统蓝回车渐变：位图格式已按系统蓝探测成 RGB，这里直接给强调色的渐变
     UIColor *ac = objc_getAssociatedObject(self, kKKAccentKey);
-    if (ac) { CGGradientRef ag = KKAccentCGGradient(ac); if (ag) return ag; }
+    if (ac) { CGGradientRef ag = gPicTheme ? KKTwoCGGradient(KKMix(ac, UIColor.whiteColor, 0.2), KKMix(ac, UIColor.blackColor, 0.2)) : KKAccentCGGradient(ac); if (ag) return ag; }
     if (object_getClass(self) == objc_getClass("UIKBGradient") && KKGradientNameless(self)) return KKFallbackCGGradient();
     return %orig;
 }
@@ -3673,6 +3766,8 @@ static CGGradientRef KKAccentCGGradient(UIColor *c) {
 // 它本来就是 UIColor（RGB）渐变：如实回答 YES，按键按 RGB 画
 - (BOOL)usesRGBColors { return YES; }
 - (CGGradientRef)CGGradient {
+    NSArray *g2 = objc_getAssociatedObject(self, kKKGrad2Key);
+    if (g2.count == 2 && gPicTheme) { CGGradientRef gg = KKTwoCGGradient(g2[0], g2[1]); if (gg) return gg; }
     if (gIvColor && !object_getIvar(self, gIvColor)) {
         if (KKGradientNameless(self)) return KKFallbackCGGradient();
     }
