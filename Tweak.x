@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.9"
+#define KKVERSION @"2.9.10"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3277,15 +3277,7 @@ static long long KKRGBFormat(void) {
     }
 }
 %hook UIKBRenderer
-// 2.9.9：所有按键位图最后都由这个类方法建。开了配色 / 图片主题时，系统要建「灰度」位图就改成 RGB：
-// 不管颜色探测认没认出我们的无名渐变、也不管 context 是谁建的，彩色都不会再被压成灰（以前只覆盖了 context 为空的那条路）
-+ (CGContextRef)imageContextWithSize:(CGSize)sz scale:(double)sc colorFormat:(long long)fmt opaque:(BOOL)op invert:(BOOL)inv {
-    if (!gFmtProbing && KKFmtForceWanted()) {
-        long long rgb = KKRGBFormat();
-        if (rgb >= 0 && gMonoFmt >= 0 && fmt == gMonoFmt) { fmt = rgb; gDiagUpgraded++; }
-    }
-    return %orig(sz, sc, fmt, op, inv);
-}
+// 2.9.10：2.9.9 在 +imageContextWithSize:… 里把灰度位图改成 RGB，渲染器仍按灰度格式读写像素 → SpringBoard 崩溃进安全模式。已撤掉
 - (id)initWithContext:(CGContextRef)ctx withSize:(CGSize)sz withScale:(double)sc opaque:(BOOL)op renderFlags:(long long)rf assetIdiom:(long long)ai {
     id r = %orig;
     if (!r || ctx || !KKFmtForceWanted()) return r;
