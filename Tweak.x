@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.30"
+#define KKVERSION @"2.9.31"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1613,7 +1613,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
     if (cols) per = cols.count;   // 2.9.21：和键盘最上一排键数一致
     CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
     BOOL landscape = W > UIScreen.mainScreen.bounds.size.height;
-    CGFloat bh = pill ? MIN(KKBtnH(), rowH - (KKSharedMode() ? 6 : 8)) : rowH - 8, by = (rowH - bh) / 2;
+    CGFloat bh = pill ? MIN(KKBtnH(), rowH - (gKeyVisH >= 28 ? 2 : (KKSharedMode() ? 6 : 8))) : rowH - 8, by = (rowH - bh) / 2;
     // 2.9.6：两侧边距和按键一样 7pt；面板顶部是圆角时，按按钮离面板顶的距离算出不被圆角切到的最小边距，两边相同 → 整行居中
     self.builtTop = [self panelTop];
     BOOL rounded = (self.embedded && KKTopRound()) || (self.panel != nil);
@@ -3515,6 +3515,26 @@ static BOOL KKInCandidateBackdrop(UIView *v) {
     return NO;
 }
 // 2.9.30：键格高 = 键盘树（keyplane）里最上一排键的高度，不用等键盘铺好；量不到就用这个 App 上次记下的
+// 2.9.31：看得见的键（不含键间空隙）：UIKBTree / UIKBShape 的 frame、paddedFrame 里最小的那个
+static CGRect KKRectOf(id o, SEL sel) {
+    if (!o || ![o respondsToSelector:sel]) return CGRectNull;
+    NSMethodSignature *sig = [o methodSignatureForSelector:sel];
+    if (!sig || strcmp(sig.methodReturnType, @encode(CGRect)) != 0) return CGRectNull;
+    return ((CGRect (*)(id, SEL))objc_msgSend)(o, sel);
+}
+static CGRect KKKeyVisRect(UIKBTree *k) {
+    CGRect cell = k.frame, vis = cell;
+    id shape = [k respondsToSelector:@selector(shape)] ? [k performSelector:@selector(shape)] : nil;
+    CGRect cands[3] = { KKRectOf(k, @selector(paddedFrame)), KKRectOf(shape, @selector(frame)), KKRectOf(shape, @selector(paddedFrame)) };
+    for (int i = 0; i < 3; i++) {
+        CGRect c = cands[i];
+        if (CGRectIsNull(c) || CGRectIsEmpty(c) || c.size.height < 20) continue;
+        if (c.size.height < vis.size.height - 1 && c.size.height > cell.size.height * 0.6) vis = c;
+    }
+    if (vis.size.height >= cell.size.height - 1) vis = CGRectInset(cell, 3, 4);   // 量不到：九宫格实测上下各约 4pt
+    return vis;
+}
+static CGFloat gKeyVisInsetX = 3;
 static CGFloat KKTreeKeyCellH(void) {
     @try {
         UIKeyboardLayoutStar *ls = gStar;
@@ -3522,9 +3542,15 @@ static CGFloat KKTreeKeyCellH(void) {
         NSArray *keys = [kp respondsToSelector:@selector(keys)] ? kp.keys : nil;
         CGFloat W = ls.bounds.size.width > 0 ? ls.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat topY = CGFLOAT_MAX, h = 0;
-        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > W / 2) continue; if (kf.origin.y < topY) { topY = kf.origin.y; h = kf.size.height; } }
+        UIKBTree *top = nil;
+        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > W / 2) continue; if (kf.origin.y < topY) { topY = kf.origin.y; h = kf.size.height; top = k; } }
         h = round(h);
-        if (h >= 36 && h <= 80) return h;
+        if (h >= 36 && h <= 80) {
+            CGRect v = KKKeyVisRect(top), c = top.frame;
+            gKeyVisH = MAX(28, round(v.size.height));
+            gKeyVisInsetX = MAX(0, MIN(8, (c.size.width - v.size.width) / 2));
+            return h;
+        }
     } @catch (NSException *e) {}
     return 0;
 }
@@ -3532,7 +3558,10 @@ static NSString *KKKeyHCacheKey(void) { return [NSString stringWithFormat:@"com.
 static void KKPrimeKeyH(void) {
     CGFloat h = KKTreeKeyCellH();
     if (h < 36) h = [[NSUserDefaults standardUserDefaults] doubleForKey:KKKeyHCacheKey()];
-    if (h >= 36 && h <= 80) { gKeyCellH = h; gKeyVisH = MAX(28, h - 12); }
+    if (h >= 36 && h <= 80) {
+        gKeyCellH = h;
+        if (gKeyVisH < 28 || gKeyVisH > h) { CGFloat v = [[NSUserDefaults standardUserDefaults] doubleForKey:[KKKeyHCacheKey() stringByAppendingString:@".vis"]]; gKeyVisH = (v >= 28 && v <= h) ? v : h - 8; }
+    }
 }
 // 2.9.22：工具栏按钮个数、位置和键盘最上一排的键对齐（全键盘 10 个、九宫格 5 个）
 static void KKAlignToTopRow(KKToolbar *tb) {
@@ -3552,15 +3581,17 @@ static void KKAlignToTopRow(KKToolbar *tb) {
             cols = [NSMutableArray array];
             // 2.9.28：键的 frame 是整格（含键间空隙），往里缩 3pt 才是看得见的键，按钮之间留出和按键一样的空隙
             {
-                CGFloat ch = round(((NSValue *)row.firstObject).CGRectValue.size.height);
-                if (ch >= 36 && ch <= 80 && fabs(ch - gKeyCellH) > 0.5) {
-                    gKeyCellH = ch; gKeyVisH = MAX(28, ch - 12);
+                CGFloat oldVis = gKeyVisH;
+                CGFloat ch = KKTreeKeyCellH();   // 顺带算出 gKeyVisH / gKeyVisInsetX
+                if (ch >= 36 && ch <= 80 && (fabs(ch - gKeyCellH) > 0.5 || fabs(oldVis - gKeyVisH) > 0.5)) {
+                    gKeyCellH = ch;
                     [[NSUserDefaults standardUserDefaults] setDouble:ch forKey:KKKeyHCacheKey()];
+                    [[NSUserDefaults standardUserDefaults] setDouble:gKeyVisH forKey:[KKKeyHCacheKey() stringByAppendingString:@".vis"]];
                     gPrefsGen++;   // 工具栏、底栏按新高度重建
                     dispatch_async(dispatch_get_main_queue(), ^{ KKRefreshAssistHeight(); for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; });
                 }
             }
-            for (NSValue *v in row) { CGRect r = [ls convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, 3, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
+            for (NSValue *v in row) { CGRect r = [ls convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, gKeyVisInsetX, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
         }
     } @catch (NSException *e) {}
     if (![cols isEqualToArray:tb.cols ?: @[]] && !(cols == nil && tb.cols == nil)) { tb.cols = cols; tb.builtGen = -1; [tb setNeedsLayout]; }
@@ -3929,6 +3960,13 @@ static void KKKeyboardDidShow(NSString *bid) {
                 if (root) dump(root, 0); else [d appendString:@"无 gStar\n"];
                 dump = nil;
             }
+            @try {   // 2.9.31：最上一排第一个键的各种 frame
+                UIKBTree *kp = [gStar respondsToSelector:@selector(keyplane)] ? gStar.keyplane : nil;
+                UIKBTree *k0 = nil; CGFloat ty = CGFLOAT_MAX;
+                for (UIKBTree *k in kp.keys) { CGRect kf = k.frame; if (!CGRectIsEmpty(kf) && kf.size.width < gStar.bounds.size.width / 2 && kf.origin.y < ty) { ty = kf.origin.y; k0 = k; } }
+                id sh = [k0 respondsToSelector:@selector(shape)] ? [k0 performSelector:@selector(shape)] : nil;
+                [d appendFormat:@"\n键 %@ frame %@ padded %@ shape.frame %@ shape.padded %@ → cell %.1f vis %.1f insetX %.1f\n", k0.name, NSStringFromCGRect(k0.frame), NSStringFromCGRect(KKRectOf(k0, @selector(paddedFrame))), NSStringFromCGRect(KKRectOf(sh, @selector(frame))), NSStringFromCGRect(KKRectOf(sh, @selector(paddedFrame))), gKeyCellH, gKeyVisH, gKeyVisInsetX];
+            } @catch (NSException *e) {}
             [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
         } @catch (NSException *e) {}
     });
