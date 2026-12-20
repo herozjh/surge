@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.35"
+#define KKVERSION @"2.9.36"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1519,7 +1519,7 @@ static void KKNoteToolbarShowing(void) {
 static BOOL gMakeEmbedded;   // 下一个 KKToolbar 是嵌进候选栏的
 static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";   // 调试信息（只在调试开着时更新）
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
-static BOOL KKSharedMode(void) { return NO; }   // 2.9.21：停用
+static BOOL KKSharedMode(void) { return YES; }   // 2.9.36：用户选「一行切换」：没在打字时这一行是工具栏，打字时换成候选（高度不变）
 static NSInteger KKToolbarRowCountFor(NSUInteger count);
 // 工具栏一行的目标高度：紧凑 42 / 标准 48 / 宽松 56（按钮上下各留 4 / 7 / 11）
 static CGFloat KKRowTarget(void) { NSInteger z = [KKP(@"ToolbarHeight") integerValue]; return z == 2 ? 56 : (z == 1 ? 48 : 42); }
@@ -1532,6 +1532,8 @@ static CGFloat KKRowH(void) {
 }
 // 共用模式：工具栏想要的总高度（行数 × 行高），候选栏比它高时只占底部这一截，并尽量把候选栏压到这个高度
 static CGFloat KKSharedTargetH(void) {
+    if (gKeyCellH < 36) KKPrimeKeyH();
+    if (gKeyCellH >= 36) return gKeyCellH;   // 2.9.36：一行，和键盘一行一样高
     NSInteger want = MIN(MAX([KKP(@"ToolbarRows") integerValue], 1), 2);
     NSInteger fit = (NSInteger)((gToolbarItems.count + 9) / 10);
     return KKRowTarget() * MAX(want, MAX(fit, 1));
@@ -1950,6 +1952,24 @@ static BOOL KKComposing(void) {
     if ([impl respondsToSelector:@selector(hasMarkedText)]) return ((BOOL (*)(id, SEL))objc_msgSend)(impl, @selector(hasMarkedText));
     return NO;
 }
+// 2.9.36：「在打字」= 有拼音在组字，或光标紧跟在字母 / 数字后面（英文打到一半，候选里是补全词）
+static BOOL KKTyping(void) {
+    if (KKComposing()) return YES;
+    @try {
+        UIResponder *r = KKInputResponder();
+        if (![r conformsToProtocol:@protocol(UITextInput)]) return NO;
+        id<UITextInput> ti = (id<UITextInput>)r;
+        UITextRange *sel = ti.selectedTextRange;
+        if (!sel || !sel.isEmpty) return NO;
+        UITextPosition *p = [ti positionFromPosition:sel.start offset:-1];
+        if (!p) return NO;
+        NSString *t = [ti textInRange:[ti textRangeFromPosition:p toPosition:sel.start]];
+        if (t.length == 0) return NO;
+        unichar c = [t characterAtIndex:t.length - 1];
+        return [NSCharacterSet.alphanumericCharacterSet characterIsMember:c] && c < 0x2E80;   // 汉字后面不算（中文靠拼音组字判断）
+    } @catch (NSException *e) {}
+    return NO;
+}
 static BOOL gLastComposing, gLastExpanded;
 static BOOL gSharedShrinkBroken;   // 共用模式压低候选栏高度失败（打字时没恢复）：本进程不再压
 static CGFloat gSharedOrigH;       // 系统给候选栏的原高度
@@ -1959,7 +1979,7 @@ static void KKLayoutShared(UIView *av) {
     id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
     CGFloat H = av.bounds.size.height, W = av.bounds.size.width;
     BOOL wanted = KKEmbedWanted() && H >= 30;
-    BOOL composing = KKComposing();
+    BOOL composing = KKTyping();
     BOOL expanded = (wanted && !composing) ? KKAssistExpanded(av, tb) : NO;
     gLastComposing = composing; gLastExpanded = expanded;
     BOOL show = wanted && !composing && !expanded;
@@ -1980,6 +2000,7 @@ static void KKLayoutShared(UIView *av) {
     tb.hidden = NO;
     tb.frame = CGRectMake(0, H - th, W, th);
     [av bringSubviewToFront:tb];
+    KKAlignToTopRow(tb);
 }
 // 2.9.27：候选栏里系统画的分隔横线（拼音行和候选行之间、候选行上下沿的 TUICandidateLine）藏掉，整块是一层底
 static void KKHideCandLines(UIView *v, int depth) {
@@ -2137,7 +2158,7 @@ static void KKUpdateIdle(void) {
     UIView *av = gAV;
     if (KKSharedMode()) {
         if (!av.window) return;
-        BOOL composing = KKComposing();
+        BOOL composing = KKTyping();
         BOOL expanded = (!composing && KKEmbedWanted()) ? KKAssistExpanded(av, objc_getAssociatedObject(av, kKKEmbedKey)) : NO;
         if (composing != gLastComposing || expanded != gLastExpanded) [av setNeedsLayout];
         static BOOL heightComposing;
@@ -2214,10 +2235,10 @@ static void KKUpdateIdle(void) {
         // 共用模式没在打字：候选栏压到工具栏需要的高度（去掉上下空白）；一打字就还原系统高度
         // 2.9.17：恢复压低（2.9.15 不压后九宫格工具栏上方空出一大块）。九宫格「按键整片没了」实际是候选视图里的背景被铺了面板，见 KKInCandidateBackdrop
         gSharedOrigH = h;
-        // 2.9.19：九宫格不压（组字时拼音行 + 候选行要两行高，压低后系统改不回来，候选行被挤没）
-        if (!gSharedShrinkBroken && KKEmbedWanted() && !KKComposing() && !gLastExpanded && !KKTenKeyMode()) {
+        // 2.9.36：高度固定为 max(系统高度, 工具栏一行)：打字 / 不打字都一样高，切换时键盘不跳；九宫格组字两行时系统本来更高，照用
+        if (KKEmbedWanted() && !gLastExpanded) {
             CGFloat t = KKSharedTargetH();
-            if (t >= 30 && h > t + 1) return t;
+            if (t >= 30) return MAX(h, t);
         }
         return h;
     }
