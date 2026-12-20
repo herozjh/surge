@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.86"
+#define KKVERSION @"2.9.87"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4498,7 +4498,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
-            if (gExtKB && gSysKBH > 0 && KKOn()) {
+            if (NO && gExtKB && gSysKBH > 0 && KKOn()) {   // 2.9.87（方案 A）：不做切换防跳，不补底边距
                 gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
                 // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
                 // 保持结束时还补着就让系统重排一次
