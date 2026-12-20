@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.16"
+#define KKVERSION @"2.10.17"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2478,6 +2478,7 @@ static void KKGridBG(UIView *v) {
         }
     }
     KKFD([NSString stringWithFormat:@"grid h=%.0f want=%d pic=%d cg=%d ext=%d", v.bounds.size.height, want, gPicTheme ? 1 : 0, gPicCG != NULL, KKExtKBNow()]);
+    { static CGFloat lastH = -1; CGFloat h = v.bounds.size.height; if (fabs(h - lastH) > 20 && lastH >= 0) { gFDScheduled = NO; KKFDSchedule(); } lastH = h; }
     if (v.bounds.size.height > 150) KKFDGrid(v);
     NSMutableArray *hid = objc_getAssociatedObject(v, kKKGridHidKey);
     if (!want) {
@@ -3978,6 +3979,23 @@ static void KKFDSchedule(void) {
             walk = impl;
             if (root) impl(root.layer, 0); else [d appendString:@"no star\n"];
             walk = nil;
+        } @catch (NSException *e) {}
+        @try {   // 2.10.17：所有窗口里类名带 Candidate 的视图（找展开的候选网格是哪个类）
+            int cn = 0;
+            NSMutableArray *stack = [NSMutableArray array];
+            for (UIWindow *w in UIApplication.sharedApplication.windows) [stack addObject:w];
+            Class tw = NSClassFromString(@"UIRemoteKeyboardWindow"); (void)tw;
+            while (stack.count && cn < 40) {
+                UIView *x = stack.lastObject; [stack removeLastObject];
+                NSString *nm = NSStringFromClass(x.class);
+                if ([nm rangeOfString:@"Candidate"].location != NSNotFound || [nm rangeOfString:@"Grid"].location != NSNotFound) {
+                    CGRect r = [x convertRect:x.bounds toView:nil];
+                    CGFloat w = -1, a = 0; if (x.backgroundColor) [x.backgroundColor getWhite:&w alpha:&a];
+                    [d appendFormat:@"C %@ %.0f,%.0f %.0fx%.0f%@%@\n", nm, r.origin.x, r.origin.y, r.size.width, r.size.height, x.hidden ? @" H" : @"", a > 0.01 ? [NSString stringWithFormat:@" bg%.2f/%.2f", w, a] : @""];
+                    cn++;
+                }
+                for (UIView *c in x.subviews) [stack addObject:c];
+            }
         } @catch (NSException *e) {}
         @synchronized (gFDLock) { for (NSString *k in [gFD.allKeys sortedArrayUsingSelector:@selector(compare:)]) [d appendFormat:@"%@=%@\n", k, gFD[k]]; }
         UIPasteboard.generalPasteboard.string = d;
