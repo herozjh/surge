@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.50"
+#define KKVERSION @"2.9.51"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2013,6 +2013,14 @@ static void KKHideCandLines(UIView *v, int depth) {
     }
 }
 static void KKLayoutEmbedded(UIView *av) {
+    // 2.9.51：候选栏换了 / 位置变了（App 冷启动时候选栏比键盘背景晚排版）：让键盘背景重排一次，面板才会铺上来、切圆角
+    {
+        static CGRect lastAVF; CGRect f = av.window ? [av convertRect:av.bounds toView:nil] : CGRectZero;
+        if (gAV != av || !CGRectEqualToRect(f, lastAVF)) {
+            lastAVF = f;
+            dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout]; });
+        }
+    }
     gAV = av;
     KKHideCandLines(av, 0);
     KKRoundAssist(av);
