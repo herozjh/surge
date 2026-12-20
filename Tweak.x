@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.88"
+#define KKVERSION @"2.9.89"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2121,6 +2121,35 @@ static void KKHideCandLines(UIView *v, int depth) {
         KKHideCandLines(c, depth + 1);
     }
 }
+// 2.9.89：候选栏右边「展开」箭头按钮有系统自己的灰底（用户截图 IMG_3432，图片主题下是一块灰方块）：
+// 在候选栏里找箭头按钮（类名含 Arrow/Expand/Extend，或贴右边、窄、带不透明底色的块），底色清掉、里面的毛玻璃藏掉，和候选栏一层底
+static void KKClearArrowBg(UIView *v, int depth) {
+    if (depth > 4) return;
+    if (v.backgroundColor && CGColorGetAlpha(v.backgroundColor.CGColor) > 0.01) v.backgroundColor = UIColor.clearColor;
+    if (v.layer.backgroundColor) v.layer.backgroundColor = NULL;
+    for (UIView *c in v.subviews) {
+        if ([c isKindOfClass:UIVisualEffectView.class] || [NSStringFromClass(c.class) containsString:@"Backdrop"]) { if (!c.hidden) c.hidden = YES; continue; }
+        if ([c isKindOfClass:UILabel.class] || [c isKindOfClass:UIImageView.class]) continue;
+        KKClearArrowBg(c, depth + 1);
+    }
+}
+static void KKClearCandArrow(UIView *root, UIView *v, int depth, BOOL inCand) {
+    if (depth > 10) return;
+    CGFloat W = root.bounds.size.width;
+    for (UIView *c in v.subviews) {
+        if ([c isKindOfClass:KKToolbar.class] || [c isKindOfClass:UIScrollView.class]) continue;
+        NSString *cn = NSStringFromClass(c.class);
+        BOOL ic = inCand || [cn containsString:@"Candidate"];
+        if (ic) {
+            BOOL named = [cn containsString:@"Arrow"] || [cn containsString:@"Expand"] || [cn containsString:@"Extend"];
+            CGRect f = [c convertRect:c.bounds toView:root];
+            BOOL edge = !named && CGRectGetMaxX(f) >= W - 2 && f.size.width > 20 && f.size.width < 90 && f.size.height > 20 && f.size.height < 90
+                        && c.backgroundColor && CGColorGetAlpha(c.backgroundColor.CGColor) > 0.3;
+            if (named || edge) { KKClearArrowBg(c, 0); continue; }
+        }
+        KKClearCandArrow(root, c, depth + 1, ic);
+    }
+}
 static void KKLayoutEmbedded(UIView *av) {
     // 2.9.51：候选栏换了 / 位置变了（App 冷启动时候选栏比键盘背景晚排版）：让键盘背景重排一次，面板才会铺上来、切圆角
     {
@@ -2132,6 +2161,7 @@ static void KKLayoutEmbedded(UIView *av) {
     }
     gAV = av;
     KKHideCandLines(av, 0);
+    if (KKOn() && (gStyle26 || gPicTheme) && !KKExtKBNow()) KKClearCandArrow(av, av, 0, NO);
     KKInsetCandRow(av, 0, NO);
     KKRoundAssist(av);
     KKAssistBackground(av, [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil);
