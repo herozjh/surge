@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.36"
+#define KKVERSION @"2.9.37"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1952,23 +1952,11 @@ static BOOL KKComposing(void) {
     if ([impl respondsToSelector:@selector(hasMarkedText)]) return ((BOOL (*)(id, SEL))objc_msgSend)(impl, @selector(hasMarkedText));
     return NO;
 }
-// 2.9.36：「在打字」= 有拼音在组字，或光标紧跟在字母 / 数字后面（英文打到一半，候选里是补全词）
+// 2.9.37：「在打字」= 有拼音在组字，或刚按过键（最后一次按键后 2.5 秒内）。一按键就换成候选，停手后回到工具栏
+static CFAbsoluteTime gLastKeyAt;
 static BOOL KKTyping(void) {
     if (KKComposing()) return YES;
-    @try {
-        UIResponder *r = KKInputResponder();
-        if (![r conformsToProtocol:@protocol(UITextInput)]) return NO;
-        id<UITextInput> ti = (id<UITextInput>)r;
-        UITextRange *sel = ti.selectedTextRange;
-        if (!sel || !sel.isEmpty) return NO;
-        UITextPosition *p = [ti positionFromPosition:sel.start offset:-1];
-        if (!p) return NO;
-        NSString *t = [ti textInRange:[ti textRangeFromPosition:p toPosition:sel.start]];
-        if (t.length == 0) return NO;
-        unichar c = [t characterAtIndex:t.length - 1];
-        return [NSCharacterSet.alphanumericCharacterSet characterIsMember:c] && c < 0x2E80;   // 汉字后面不算（中文靠拼音组字判断）
-    } @catch (NSException *e) {}
-    return NO;
+    return gLastKeyAt > 0 && CFAbsoluteTimeGetCurrent() - gLastKeyAt < 2.5;
 }
 static BOOL gLastComposing, gLastExpanded;
 static BOOL gSharedShrinkBroken;   // 共用模式压低候选栏高度失败（打字时没恢复）：本进程不再压
@@ -2419,6 +2407,7 @@ static void KKApplyKeyInset(UIView *star) {
 %hook UIKeyboardLayoutStar
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    { BOOL was = KKTyping(); gLastKeyAt = CFAbsoluteTimeGetCurrent(); if (!was && KKSharedMode()) [gAV setNeedsLayout]; }   // 2.9.37
     if (KKSwipeOn() && [self respondsToSelector:@selector(keyHitTest:)]) {
         if (!gTouches) gTouches = [NSMapTable weakToStrongObjectsMapTable];
         for (UITouch *t in touches) {
