@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.87"
+#define KKVERSION @"2.9.88"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -200,8 +200,15 @@ static void KKLoadPrefs(void) {
             @[@"2A2238", @"3E3352", @"EDE5FA", @"342A45", @"2A2238", @"3E3352", @"EDE5FA", @"342A45"]];  // 暮紫
         NSArray *c = P[cp - 1];
         m[@"ColorsEnabled"] = @YES;
-        m[@"KbBgL"] = c[0]; m[@"CharBgL"] = c[1]; m[@"CharFgL"] = c[2]; m[@"FuncBgL"] = c[3]; m[@"FuncFgL"] = c[2];
-        m[@"KbBgD"] = c[4]; m[@"CharBgD"] = c[5]; m[@"CharFgD"] = c[6]; m[@"FuncBgD"] = c[7]; m[@"FuncFgD"] = c[6];
+        // 2.9.88：方案只填用户没自己设的颜色；用户在下面单独选了颜色（如字色）就以用户为准
+        NSDictionary *ud = d ?: @{};
+        void (^put)(NSString *, NSString *) = ^(NSString *k, NSString *v) {
+            id u = ud[k];
+            if ([u isKindOfClass:NSString.class] && [(NSString *)u length]) return;
+            m[k] = v;
+        };
+        put(@"KbBgL", c[0]); put(@"CharBgL", c[1]); put(@"CharFgL", c[2]); put(@"FuncBgL", c[3]); put(@"FuncFgL", c[2]);
+        put(@"KbBgD", c[4]); put(@"CharBgD", c[5]); put(@"CharFgD", c[6]); put(@"FuncBgD", c[7]); put(@"FuncFgD", c[6]);
     }
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
@@ -3173,6 +3180,30 @@ static BOOL KKIsVariantTraits(UIKBRenderTraits *t) {
     return NO;
 }
 
+// 2.9.88：按键字色。系统按颜色名取字色（UIKBGetNamedColor），iOS 15 认不出 "rgba(...)" → 字一律画成黑（2.9.7 起用户设的字色、
+// 图片主题自动白字都没生效，用户截图证实）。改为：textColor 写成 "KKFG|rgba(...)|系统原颜色名"，画字时（_drawKeyString /
+// _drawSingleSymbol / _drawKeyImage 钩子）临时换回系统原名让系统照常画出字形，再在透明层里用 source-in 把字形染成我们的颜色
+static NSString *const kKKFGPrefix = @"KKFG|";
+static NSString *KKFGName(NSString *rgba, NSString *orig) {
+    if (![orig isKindOfClass:NSString.class] || !orig.length || [orig hasPrefix:kKKFGPrefix] || [orig hasPrefix:@"rgb"]) orig = @"UIKBColorBlack";
+    return [NSString stringWithFormat:@"%@%@|%@", kKKFGPrefix, rgba, orig];
+}
+// 解析：返回颜色，*orig = 系统原名；不是我们的格式返回 nil
+static UIColor *KKFGParse(NSString *n, NSString **orig) {
+    if (![n isKindOfClass:NSString.class] || ![n hasPrefix:kKKFGPrefix]) return nil;
+    NSArray *pc = [[n substringFromIndex:kKKFGPrefix.length] componentsSeparatedByString:@"|"];
+    if (pc.count != 2) return nil;
+    if (orig) *orig = pc[1];
+    return KKParseRGBA(pc[0]);
+}
+static void KKFGSet(UIKBTextStyle *ts, NSString *rgba) {
+    if (!ts || ![ts respondsToSelector:@selector(setTextColor:)]) return;
+    NSString *o = [ts.textColor isKindOfClass:NSString.class] ? ts.textColor : nil;
+    NSString *keep = nil;
+    if (KKFGParse(o, &keep)) o = keep;
+    ts.textColor = KKFGName(rgba, o);
+}
+
 // 某类按键的颜色：自定义配色 > iOS 26 风格默认色。底色一律预混成不透明，渐变对象也缓存。每代设置每类只算一次（调用方持锁）
 // blue = 系统要画成蓝色的回车键（前往 / 搜索 / 发送 可用时）
 static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space, BOOL blue) {
@@ -3355,10 +3386,10 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         }
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
         if (fg) {
-            t.symbolStyle.textColor = fg;
+            KKFGSet(t.symbolStyle, fg);
             if (!ret) t.symbolStyle.textOpacity = 1;
-            t.fallbackSymbolStyle.textColor = fg;
-            for (UIKBTextStyle *ts in [t.secondarySymbolStyles copy] ?: @[]) ts.textColor = fg;
+            KKFGSet(t.fallbackSymbolStyle, fg);
+            for (UIKBTextStyle *ts in [t.secondarySymbolStyles copy] ?: @[]) KKFGSet(ts, fg);
         }
         // iOS 26：按键圆角 8.5pt（iOS 26 真机截图量得 ≈8.5pt）；「键盘圆角」开着时也用同样圆角
         if (gStyle26 || gPicTheme || KKB(@"KeyRound")) KKRoundGeometry(t, 8.5);
@@ -3558,6 +3589,24 @@ static long long KKRGBFormat(void) {
         return gRGBFmt;
     }
 }
+static CGContextRef KKRendererCtx(id r) {
+    SEL s = NSSelectorFromString(@"context");
+    if (![r respondsToSelector:s]) return NULL;
+    return ((CGContextRef (*)(id, SEL))objc_msgSend)(r, s);
+}
+static void KKTintBegin(CGContextRef ctx) {
+    CGContextSaveGState(ctx);
+    CGContextBeginTransparencyLayer(ctx, NULL);
+}
+static void KKTintEnd(CGContextRef ctx, UIColor *c) {
+    CGContextSaveGState(ctx);
+    CGContextSetBlendMode(ctx, kCGBlendModeSourceIn);
+    CGContextSetFillColorWithColor(ctx, c.CGColor);
+    CGContextFillRect(ctx, CGContextGetClipBoundingBox(ctx));
+    CGContextRestoreGState(ctx);
+    CGContextEndTransparencyLayer(ctx);
+    CGContextRestoreGState(ctx);
+}
 %hook UIKBRenderer
 // 2.9.10：2.9.9 在 +imageContextWithSize:… 里把灰度位图改成 RGB，渲染器仍按灰度格式读写像素 → SpringBoard 崩溃进安全模式。已撤掉
 - (id)initWithContext:(CGContextRef)ctx withSize:(CGSize)sz withScale:(double)sc opaque:(BOOL)op renderFlags:(long long)rf assetIdiom:(long long)ai {
@@ -3590,6 +3639,52 @@ static long long KKRGBFormat(void) {
             ((void (*)(id, SEL, id))objc_msgSend)(self, named, KKRGBAString(c));
         }
     } @catch (NSException *e) {}
+}
+// 2.9.88：字色（见 KKFGName）。颜色探测：报我们的颜色（位图按 RGB），不把 "KKFG|…" 交给系统解析
+- (void)detectColorsForNamedColor:(id)n {
+    NSString *orig = nil;
+    UIColor *c = KKFGParse(n, &orig);
+    if (!c) { %orig; return; }
+    @try {
+        SEL add = NSSelectorFromString(@"_addDetectedColor:");
+        if ([self respondsToSelector:add]) ((void (*)(id, SEL, CGColorRef))objc_msgSend)(self, add, c.CGColor);
+        else %orig(orig);
+    } @catch (NSException *e) {}
+}
+- (BOOL)_drawKeyString:(id)str inRect:(CGRect)r withStyle:(id)st {
+    UIColor *c = nil; NSString *orig = nil, *saved = nil;
+    if ([st respondsToSelector:@selector(textColor)]) { saved = [st textColor]; c = KKFGParse(saved, &orig); }
+    CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
+    if (!ctx) { if (c) [st setTextColor:orig]; BOOL ok = %orig; if (c) [st setTextColor:saved]; return ok; }
+    [st setTextColor:orig];
+    KKTintBegin(ctx);
+    BOOL ok = %orig;
+    KKTintEnd(ctx, c);
+    [st setTextColor:saved];
+    return ok;
+}
+- (BOOL)_drawSingleSymbol:(id)str inRect:(CGRect)r withStyle:(id)st {
+    UIColor *c = nil; NSString *orig = nil, *saved = nil;
+    if ([st respondsToSelector:@selector(textColor)]) { saved = [st textColor]; c = KKFGParse(saved, &orig); }
+    CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
+    if (!ctx) { if (c) [st setTextColor:orig]; BOOL ok = %orig; if (c) [st setTextColor:saved]; return ok; }
+    [st setTextColor:orig];
+    KKTintBegin(ctx);
+    BOOL ok = %orig;
+    KKTintEnd(ctx, c);
+    [st setTextColor:saved];
+    return ok;
+}
+- (void)_drawKeyImage:(id)img inRect:(CGRect)r withStyle:(id)st force1xImages:(BOOL)f1 flipHorizontally:(BOOL)fh {
+    UIColor *c = nil; NSString *orig = nil, *saved = nil;
+    if ([st respondsToSelector:@selector(textColor)]) { saved = [st textColor]; c = KKFGParse(saved, &orig); }
+    CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
+    if (!ctx) { if (c) [st setTextColor:orig]; %orig; if (c) [st setTextColor:saved]; return; }
+    [st setTextColor:orig];
+    KKTintBegin(ctx);
+    %orig;
+    KKTintEnd(ctx, c);
+    [st setTextColor:saved];
 }
 %end
 %end
