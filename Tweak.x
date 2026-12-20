@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.59"
+#define KKVERSION @"2.9.60"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3899,6 +3899,19 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 mainKB = mine.origin.y <= sr.origin.y + 1 && CGRectGetMaxY(mine) >= CGRectGetMaxY(sr) - 1 && mine.size.height > 120;
             } else mainKB = mine.size.height > 120;
         }
+        // 2.9.60：候选栏自己的系统背景（宿主下、和候选栏同位同高）在冷启动时比主键盘先排版，那时 gPanelUp 还是 0 → 留着不透明、
+        // 方方正正盖在面板的圆角上（diag：UIKBInputBackdropView 0,491 390x62 没藏）。主键盘每次排版都顺手把它藏 / 显
+        if (mainKB && av2 && av2.window == bdv.window) {
+            CGRect a = [av2 convertRect:av2.bounds toView:nil];
+            CGFloat al = (up > 0 && KKOn()) ? 0 : 1;
+            for (UIView *b in gBackdrops.allObjects) {
+                if (b == bdv || b.window != bdv.window || KKInAssist(b)) continue;
+                CGRect m = [b convertRect:b.bounds toView:nil];
+                BOOL sameBottom = fabs(CGRectGetMaxY(a) - CGRectGetMaxY(m)) < 1.5 && m.origin.y <= a.origin.y + 1.5 && m.size.height < 400;
+                if ((fabs(a.origin.y - m.origin.y) < 1.5 && fabs(a.size.height - m.size.height) < 1.5) || sameBottom)
+                    for (UIView *v in b.subviews) if (v.alpha != al) v.alpha = al;
+            }
+        }
         if (mainKB && fabs(gPanelUp - up) > 0.5) { gPanelUp = up; UIView *av3 = gAV; dispatch_async(dispatch_get_main_queue(), ^{ [av3 setNeedsLayout]; for (UIView *b in gBackdrops.allObjects) [b setNeedsLayout]; }); }
         if (!mainKB) up = 0;
     }
@@ -4070,7 +4083,7 @@ static void KKStartIdleTimer(void) {
 static void KKDiagDump(NSString *bid) {
     // 2.9.9 诊断：在 设置 / SpringBoard 里弹键盘 2 秒后，把配色相关状态写到 /Library/KeyKit/diag.txt（jbroot 下，用 Filza 看）
     BOOL sms = [bid isEqualToString:@"com.apple.MobileSMS"];   // 2.9.47：信息里也写（沙盒写不了文件，放剪贴板）
-    static BOOL smsOnce; BOOL smsDiag = sms && !smsOnce; if (smsDiag) smsOnce = YES;   // 2.9.59：信息里每次启动只在第一次弹键盘时写一次剪贴板
+    BOOL smsDiag = NO; (void)sms;   // 2.9.60：信息冷启动 diag 用完，关掉剪贴板
     if (gUnsandboxed || smsDiag) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             Class r = objc_getClass("UIKBRenderer");
@@ -4243,7 +4256,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBAnimating = NO;
             // 2.9.53：冷启动时候选栏淡入晚于键盘背景排版：弹出后再补两次重排
-            for (NSNumber *dl in @[@0.3, @0.9]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dl.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            for (NSNumber *dl in @[@0.3, @0.9, @1.8]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dl.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 gPrefsGen++;
                 for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
             });
