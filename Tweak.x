@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.6"
+#define KKVERSION @"2.10.7"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1377,7 +1377,7 @@ static NSArray *KKPillColors(void) {
     // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
     UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
     NSArray *pg = gPicTheme ? KKPicKeyGrad(NO) : nil;   // 2.10.3：奶油渐变：工具栏按钮同字母键色，图标主色（暗图白）
-    if (pg) pic = KKMix(pg[0], pg[1], 0.5);
+    if (pg) pic = KKRGB(gPicDark ? 0x3E3E40 : 0xFFFFFF);   // 2.10.7：同按键（默认白 / 深灰），图标主色
     UIColor *picFg = pg ? (gPicDark ? UIColor.whiteColor : KKPicAccent()) : nil;
     if (picFg && !tl) tl = picFg;
     if (picFg && !td) td = picFg;
@@ -3549,7 +3549,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         BOOL ret = [kid isEqualToString:@"return"];
         BOOL blue = ret && (gStyle26 || gPicTheme) && KKTraitsBlue(t, light);
         UIKBGradient *g = nil; NSString *fg = nil; BOOL pic = NO; NSString *tag = @"";
-        if (gPicTheme && !blue) {
+        if (gPicTheme && !blue && NO) {   // 2.10.7：用户要画面主题按键像默认（白 / 深色 #3E3E40）：彩色键会被画进灰度位图变灰（IMG_3463）
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
@@ -3570,7 +3570,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                 if (fg) tag = [tag stringByAppendingFormat:@"f%@", fg];   // 字色进缓存 key，改字色就重画
             }
         } else {
-            NSDictionary *st = KKKeyStyle(light, func, space, blue);
+            NSDictionary *st = KKKeyStyle(gPicTheme ? !gPicDark : light, func, space, blue);
             g = st[@"g"]; fg = st[@"fg"];
         }
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
