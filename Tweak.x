@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.57"
+#define KKVERSION @"2.9.58"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3855,12 +3855,11 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 NSArray *ws = [UIApplication.sharedApplication.windows sortedArrayUsingComparator:^NSComparisonResult(UIWindow *a, UIWindow *b) { return a.windowLevel > b.windowLevel ? NSOrderedAscending : (a.windowLevel < b.windowLevel ? NSOrderedDescending : NSOrderedSame); }];
                 for (UIWindow *w in ws) {
                     if (w == bdv.window || w.hidden || w.alpha < 0.05) continue;
-                    NSString *cn = NSStringFromClass(w.class);
-                    if ([cn containsString:@"Keyboard"] || [cn containsString:@"TextEffects"]) continue;
+                    // 2.9.58：信息的输入栏 / App 图标行在 UITextEffectsWindow 里，不能跳过；取不到（透明）就往下一层窗口找
                     CGPoint lp = [w convertPoint:sp fromWindow:nil];
                     if (!CGRectContainsPoint(w.bounds, lp)) continue;
                     st.hostColor = KKPixelOf(w, lp);
-                    break;
+                    if (st.hostColor) break;
                 }
             }
             // 2.9.40：网页「完成」栏不一定在宿主里（BFS 找不到）：键盘整体顶边比面板高，就直接取键盘窗口里面板顶上 2pt 那一点画出来的颜色
