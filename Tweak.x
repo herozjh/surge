@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.7"
+#define KKVERSION @"2.10.8"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3549,7 +3549,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         BOOL ret = [kid isEqualToString:@"return"];
         BOOL blue = ret && (gStyle26 || gPicTheme) && KKTraitsBlue(t, light);
         UIKBGradient *g = nil; NSString *fg = nil; BOOL pic = NO; NSString *tag = @"";
-        if (gPicTheme && !blue && NO) {   // 2.10.7：用户要画面主题按键像默认（白 / 深色 #3E3E40）：彩色键会被画进灰度位图变灰（IMG_3463）
+        if (gPicTheme && !blue) {   /* 2.10.8 诊断：恢复彩色键以复现灰度 */   // 2.10.7：用户要画面主题按键像默认（白 / 深色 #3E3E40）：彩色键会被画进灰度位图变灰（IMG_3463）
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
@@ -3570,7 +3570,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                 if (fg) tag = [tag stringByAppendingFormat:@"f%@", fg];   // 字色进缓存 key，改字色就重画
             }
         } else {
-            NSDictionary *st = KKKeyStyle(gPicTheme ? !gPicDark : light, func, space, blue);
+            NSDictionary *st = KKKeyStyle(light, func, space, blue);
             g = st[@"g"]; fg = st[@"fg"];
         }
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
@@ -3890,10 +3890,34 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c, CGRect r) {
     CGContextEndTransparencyLayer(ctx);
     CGContextRestoreGState(ctx);
 }
+// 2.10.8 诊断：画面主题按键被画成灰度——记录每个渲染器：探测到我们颜色没有、建位图前后格式、最终位图类型
+static NSMutableDictionary *gFD; static NSObject *gFDLock; static BOOL gFDScheduled;
+static void KKFD(NSString *k) {
+    static dispatch_once_t o; dispatch_once(&o, ^{ gFD = [NSMutableDictionary dictionary]; gFDLock = [NSObject new]; });
+    @synchronized (gFDLock) { gFD[k] = @([gFD[k] intValue] + 1); }
+}
+static long long KKFmtIvar(id r, const char *name) {
+    Ivar iv = class_getInstanceVariable(object_getClass(r), name);
+    if (!iv) return -99;
+    const char *enc = ivar_getTypeEncoding(iv);
+    if (!enc || (enc[0] != 'q' && enc[0] != 'l' && enc[0] != 'i')) return -98;
+    uint8_t *base = (uint8_t *)(__bridge void *)r + ivar_getOffset(iv);
+    return enc[0] == 'i' ? *(int *)base : *(long long *)base;
+}
+static void KKFDSchedule(void) {
+    if (gFDScheduled) return; gFDScheduled = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@ 诊断 %@\nPic=%ld PicDark=%d Colors=%d Force=%d RGBFmt=%lld MonoFmt=%lld\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, (long)gPicTheme, gPicDark, KKB(@"ColorsEnabled"), KKFmtForceWanted(), KKRGBFormat(), gMonoFmt];
+        @synchronized (gFDLock) { for (NSString *k in [gFD.allKeys sortedArrayUsingSelector:@selector(compare:)]) [d appendFormat:@"%@=%@\n", k, gFD[k]]; }
+        UIPasteboard.generalPasteboard.string = d;
+        KKToast(@"KeyKit 诊断已复制，粘贴发给我");
+    });
+}
 %hook UIKBRenderer
 // 2.9.10：2.9.9 在 +imageContextWithSize:… 里把灰度位图改成 RGB，渲染器仍按灰度格式读写像素 → SpringBoard 崩溃进安全模式。已撤掉
 - (id)initWithContext:(CGContextRef)ctx withSize:(CGSize)sz withScale:(double)sc opaque:(BOOL)op renderFlags:(long long)rf assetIdiom:(long long)ai {
     id r = %orig;
+    @try { KKFD([NSString stringWithFormat:@"init ctx=%@ kind=%d", ctx ? @"有" : @"无", KKCtxKind(ctx)]); KKFDSchedule(); } @catch (NSException *e) {}
     if (!r || ctx || !KKFmtForceWanted()) return r;
     @try {
         long long f = KKRGBFormat();
@@ -3915,6 +3939,7 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c, CGRect r) {
         if (![c isKindOfClass:UIColor.class]) return;
         SEL add = NSSelectorFromString(@"_addDetectedColor:"), named = NSSelectorFromString(@"detectColorsForNamedColor:");
         gDiagDetect++;
+        KKFD([NSString stringWithFormat:@"detectGrad add=%d named=%d", [self respondsToSelector:add], [self respondsToSelector:named]]);
         KKMarkColor(self);
         if ([self respondsToSelector:add]) {
             CGColorRef cg = c.CGColor;
@@ -3935,8 +3960,16 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c, CGRect r) {
     CGContextRestoreGState(ctx);
 }
 - (void)ensureContext {
+    long long f0 = -97, f1 = -97, ff = -97; BOOL marked = NO;
+    @try { f0 = KKFmtIvar(self, "_contentColorFormat"); ff = KKFmtIvar(self, "_forceColorFormat"); marked = objc_getAssociatedObject(self, kKKHasColorKey) != nil; } @catch (NSException *e) {}
     @try { if (KKFmtForceWanted()) KKUpgradeFormat(self); } @catch (NSException *e) {}
+    @try { f1 = KKFmtIvar(self, "_contentColorFormat"); } @catch (NSException *e) {}
     %orig;
+    @try {
+        int kind = -1; SEL s = NSSelectorFromString(@"context");
+        if ([self respondsToSelector:s]) kind = KKCtxKind(((CGContextRef (*)(id, SEL))objc_msgSend)(self, s));
+        KKFD([NSString stringWithFormat:@"ensure marked=%d fmt %lld->%lld force=%lld kind=%d", marked, f0, f1, ff, kind]);
+    } @catch (NSException *e) {}
 }
 // 2.9.88：字色（见 KKFGName）。颜色探测：报我们的颜色（位图按 RGB），不把 "KKFG|…" 交给系统解析
 - (void)detectColorsForNamedColor:(id)n {
