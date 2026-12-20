@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.21"
+#define KKVERSION @"2.10.22"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2407,6 +2407,19 @@ static void KKUpdateIdle(void) {
         BOOL composing = KKTyping();
         BOOL expanded = (!composing && KKEmbedWanted()) ? KKAssistExpanded(av, objc_getAssociatedObject(av, kKKEmbedKey)) : NO;
         if (composing != gLastComposing || expanded != gLastExpanded) [av setNeedsLayout];
+        else {
+            // 2.10.22：自动纠正（用户 IMG_3474：偶尔工具栏压在候选字上）。只在状态切换时重排不够：系统更新候选后会把候选视图重新显示出来。
+            // 实际状态和应有状态对不上（该藏没藏 / 工具栏显示时候选视图又可见）就重排一次
+            KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
+            BOOL show = !composing && !expanded;
+            BOOL bad = tb && (show == tb.hidden);
+            if (!bad && tb && !tb.hidden) {
+                id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
+                UIView *avbg = objc_getAssociatedObject(av, kKKAVBGKey);
+                for (UIView *sv in av.subviews) if (sv != tb && sv != bd && sv != avbg && !sv.hidden && sv.alpha > 0.01) { bad = YES; break; }
+            }
+            if (bad) [av setNeedsLayout];
+        }
         static BOOL heightComposing;
         {
             if (!gSharedShrinkBroken && composing != heightComposing) {
