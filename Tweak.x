@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.99"
+#define KKVERSION @"2.10.0"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2381,6 +2381,39 @@ static void KKUpdateIdle(void) {
     });
 }
 
+// 2.10.0：候选栏展开成整块候选网格时（用户截图 IMG_3456），网格背景是系统灰，不是配色方案 / iOS 26 的键盘底色。
+// 展开（高 > 150）时：系统的毛玻璃 / 背景层藏掉，底色换成键盘底色；收起时还原。图片主题、第三方键盘不管
+static const void *kKKGridHidKey = &kKKGridHidKey;
+static void KKGridBG(UIView *v) {
+    BOOL want = KKOn() && (gStyle26 || KKB(@"ColorsEnabled")) && !gPicTheme && !KKExtKBNow() && v.bounds.size.height > 150;
+    NSMutableArray *hid = objc_getAssociatedObject(v, kKKGridHidKey);
+    if (!want) {
+        if (hid) { for (UIView *h in hid) h.hidden = NO; objc_setAssociatedObject(v, kKKGridHidKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); v.backgroundColor = nil; }
+        return;
+    }
+    if (!hid) { hid = [NSMutableArray array]; objc_setAssociatedObject(v, kKKGridHidKey, hid, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    for (UIView *c in v.subviews) {
+        NSString *cn = NSStringFromClass(c.class);
+        if ([c isKindOfClass:UIVisualEffectView.class] || [cn containsString:@"Backdrop"]) {
+            if (!c.hidden) { c.hidden = YES; [hid addObject:c]; }
+        }
+    }
+    static UIColor *dyn; static NSInteger gen = -1;
+    if (!dyn || gen != gPrefsGen) {
+        gen = gPrefsGen;
+        dyn = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) { return KKBaseColor(tc.userInterfaceStyle == UIUserInterfaceStyleDark); }];
+    }
+    if (v.backgroundColor != dyn) v.backgroundColor = dyn;
+}
+%group CandGrid
+%hook TUICandidateView
+- (void)layoutSubviews {
+    %orig;
+    @try { KKGridBG((UIView *)self); } @catch (NSException *e) {}
+}
+%end
+%end
+
 %group CandFont
 // 2.9.64：候选词的高亮框（第一个候选的圆角底）去掉
 %hook UICollectionViewCell
@@ -4685,6 +4718,8 @@ static void KKKeyboardDidShow(NSString *bid) {
             if (siavc && [siavc instancesRespondToSelector:@selector(shouldBeShownForInputDelegate:inputViews:)]) %init(AssistShow);
             if (objc_getClass("UIInputViewSet")) %init(InputSet);
             %init(CandFont);
+            Class tcv = objc_getClass("TUICandidateView");
+            if (tcv && [tcv isSubclassOfClass:UIView.class]) %init(CandGrid, TUICandidateView = tcv);
         }
         NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
         [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
