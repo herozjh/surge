@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.33"
+#define KKVERSION @"2.9.34"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -133,7 +133,7 @@ static BOOL gUnsandboxed;   // SpringBoard、设置：能直接读 cfprefsd
 static BOOL gPrefsFileOK;
 static NSTimeInterval gPrefsMTime;
 static BOOL gToolbarHidden;   // 用户临时隐藏工具栏
-static CGFloat gKeyCellH, gKeyVisH;   // 2.9.29：键盘最上一排键的整格高 / 看得见的键高（工具栏、底栏按钮跟它一样高）
+static CGFloat gKeyCellH, gKeyVisH, gKeyGapY = -1, gKeyVisTop;   // 2.9.29：键盘最上一排键的整格高 / 看得见的键高（工具栏、底栏按钮跟它一样高）
 static NSInteger gPrefsGen;   // 设置变化计数，用于缓存失效（每次 KKLoadPrefs 加一）
 // 由设置算出来的常用值（KKLoadPrefs 里算一次，热路径直接读）
 static BOOL gDebug, gOn, gStyle26, gCandFontOn;
@@ -1614,6 +1614,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
     CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
     BOOL landscape = W > UIScreen.mainScreen.bounds.size.height;
     CGFloat bh = pill ? MIN(KKBtnH(), rowH - (gKeyVisH >= 28 ? 2 : (KKSharedMode() ? 6 : 8))) : rowH - 8, by = (rowH - bh) / 2;
+    if (pill && gKeyVisH >= 28 && gKeyGapY >= 0 && fabs(rowH - gKeyCellH) < 0.5) by = MAX(0, MIN(rowH - bh, rowH - bh - (gKeyGapY - gKeyVisTop)));   // 2.9.34：按钮和下面那排键的空隙 = 键与键上下的空隙
     // 2.9.6：两侧边距和按键一样 7pt；面板顶部是圆角时，按按钮离面板顶的距离算出不被圆角切到的最小边距，两边相同 → 整行居中
     self.builtTop = [self panelTop];
     BOOL rounded = (self.embedded && KKTopRound()) || (self.panel != nil);
@@ -3456,6 +3457,29 @@ static UIColor *KKSampleBehind(CGPoint screenPt, UITraitCollection *tc) {
         }
     }
     if (!app) return nil;
+    // 2.9.34：先按屏幕上真实画出来的像素取（网页是 WKWebView，没有 backgroundColor，按视图取会取成白色 → 圆角后面黑变白）
+    @try {
+        CGPoint lp = [app convertPoint:screenPt fromWindow:nil];
+        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+        fmt.scale = 1; fmt.opaque = YES;
+        UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1, 1) format:fmt];
+        __block BOOL drew = NO;
+        UIImage *img = [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            CGContextTranslateCTM(ctx.CGContext, -lp.x, -lp.y);
+            drew = [app drawViewHierarchyInRect:app.bounds afterScreenUpdates:NO];
+        }];
+        if (drew && img.CGImage) {
+            unsigned char px[4] = {0};
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaNoneSkipLast);
+            CGColorSpaceRelease(cs);
+            if (c) {
+                CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), img.CGImage);
+                CGContextRelease(c);
+                return [UIColor colorWithRed:px[0] / 255.0 green:px[1] / 255.0 blue:px[2] / 255.0 alpha:1];
+            }
+        }
+    } @catch (NSException *e) {}
     // 手动往下找最深的可见视图（不调用 App 的 hitTest，避免副作用）
     UIView *v = app;
     for (int depth = 0; depth < 40; depth++) {
@@ -3522,7 +3546,7 @@ static CGRect KKRectOf(id o, SEL sel) {
     if (!sig || strcmp(sig.methodReturnType, @encode(CGRect)) != 0) return CGRectNull;
     return ((CGRect (*)(id, SEL))objc_msgSend)(o, sel);
 }
-static CGRect KKKeyVisRect(UIKBTree *k) {
+__attribute__((unused)) static CGRect KKKeyVisRect(UIKBTree *k) {
     CGRect cell = k.frame, vis = cell;
     id shape = [k respondsToSelector:@selector(shape)] ? [k performSelector:@selector(shape)] : nil;
     CGRect cands[3] = { KKRectOf(k, @selector(paddedFrame)), KKRectOf(shape, @selector(frame)), KKRectOf(shape, @selector(paddedFrame)) };
@@ -3542,14 +3566,20 @@ static CGFloat KKTreeKeyCellH(void) {
         NSArray *keys = [kp respondsToSelector:@selector(keys)] ? kp.keys : nil;
         CGFloat W = ls.bounds.size.width > 0 ? ls.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
         CGFloat topY = CGFLOAT_MAX, h = 0;
-        UIKBTree *top = nil;
-        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > W / 2) continue; if (kf.origin.y < topY) { topY = kf.origin.y; h = kf.size.height; top = k; } }
-        h = round(h);
-        if (h >= 36 && h <= 80) {
-            CGRect v = KKKeyVisRect(top), c = top.frame;
-            gKeyVisH = MAX(28, round(v.size.height));
-            gKeyVisInsetX = MAX(0, MIN(8, (c.size.width - v.size.width) / 2));
-            return h;
+        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > W / 2) continue; if (kf.origin.y < topY) { topY = kf.origin.y; h = kf.size.height; } }
+        // 2.9.34：第二排的顶 → 行距。diag：全键盘键 frame 39×46、y=7，行距约 54（frame 之间本身留了 8pt）；
+        // 九宫格 frame 就是整格（行距 ≈ frame 高）。看得见的键：全键盘 frame 上下各缩 2、左右各缩 3.5；九宫格上下各缩 4、左右各缩 3
+        CGFloat y2 = CGFLOAT_MAX;
+        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > W / 2) continue; if (kf.origin.y > topY + 10 && kf.origin.y < y2) y2 = kf.origin.y; }
+        CGFloat F = round(h), P = y2 < CGFLOAT_MAX ? round(y2 - topY) : F + 8;
+        if (F >= 30 && F <= 80 && P >= F - 1 && P <= 90) {
+            BOOL gapped = F < P - 2;
+            CGFloat insY = gapped ? 2 : 4;
+            gKeyVisH = MAX(28, F - insY * 2);
+            gKeyVisInsetX = gapped ? 3.5 : 3;
+            gKeyGapY = P - gKeyVisH;                          // 上下两排看得见的键之间的空隙
+            gKeyVisTop = topY + insY;                         // 最上一排看得见的键离键盘顶多远
+            if (P >= 36) return P;
         }
     } @catch (NSException *e) {}
     return 0;
@@ -3558,8 +3588,17 @@ static NSString *KKKeyHCacheKey(void) { return [NSString stringWithFormat:@"com.
 static void KKPrimeKeyH(void) {
     CGFloat h = KKTreeKeyCellH();
     if (h < 36) h = [[NSUserDefaults standardUserDefaults] doubleForKey:KKKeyHCacheKey()];
-    if (h >= 36 && h <= 80) {
+    if (h >= 36 && h <= 90) {
         gKeyCellH = h;
+        if (gKeyGapY < 0) {
+            NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+            NSString *b = KKKeyHCacheKey();
+            if ([ud objectForKey:[b stringByAppendingString:@".gap"]]) {
+                gKeyGapY = [ud doubleForKey:[b stringByAppendingString:@".gap"]];
+                gKeyVisTop = [ud doubleForKey:[b stringByAppendingString:@".top"]];
+                CGFloat ix = [ud doubleForKey:[b stringByAppendingString:@".ix"]]; if (ix > 0) gKeyVisInsetX = ix;
+            }
+        }
         if (gKeyVisH < 28 || gKeyVisH > h) { CGFloat v = [[NSUserDefaults standardUserDefaults] doubleForKey:[KKKeyHCacheKey() stringByAppendingString:@".vis"]]; gKeyVisH = (v >= 28 && v <= h) ? v : h - 8; }
     }
 }
@@ -3581,9 +3620,13 @@ static void KKAlignToTopRow(KKToolbar *tb) {
             cols = [NSMutableArray array];
             // 2.9.28：键的 frame 是整格（含键间空隙），往里缩 3pt 才是看得见的键，按钮之间留出和按键一样的空隙
             {
-                CGFloat oldVis = gKeyVisH;
-                CGFloat ch = KKTreeKeyCellH();   // 顺带算出 gKeyVisH / gKeyVisInsetX
-                if (ch >= 36 && ch <= 80 && (fabs(ch - gKeyCellH) > 0.5 || fabs(oldVis - gKeyVisH) > 0.5)) {
+                CGFloat oldVis = gKeyVisH, oldGap = gKeyGapY, oldTop = gKeyVisTop;
+                CGFloat ch = KKTreeKeyCellH();   // 顺带算出 gKeyVisH / gKeyVisInsetX / 空隙
+                if (ch >= 36 && ch <= 90 && (fabs(ch - gKeyCellH) > 0.5 || fabs(oldVis - gKeyVisH) > 0.5 || fabs(oldGap - gKeyGapY) > 0.5 || fabs(oldTop - gKeyVisTop) > 0.5)) {
+                    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+                    [ud setDouble:gKeyGapY forKey:[KKKeyHCacheKey() stringByAppendingString:@".gap"]];
+                    [ud setDouble:gKeyVisTop forKey:[KKKeyHCacheKey() stringByAppendingString:@".top"]];
+                    [ud setDouble:gKeyVisInsetX forKey:[KKKeyHCacheKey() stringByAppendingString:@".ix"]];
                     gKeyCellH = ch;
                     [[NSUserDefaults standardUserDefaults] setDouble:ch forKey:KKKeyHCacheKey()];
                     [[NSUserDefaults standardUserDefaults] setDouble:gKeyVisH forKey:[KKKeyHCacheKey() stringByAppendingString:@".vis"]];
