@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.76"
+#define KKVERSION @"2.9.77"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1445,12 +1445,13 @@ static NSHashTable *gBackdrops;
 static CGFloat gSysKBH;            // 最近一次系统键盘的总高度
 static CGFloat gExtHoldH;          // 切到第三方时要保持的高度（0 = 不保持）
 static CFAbsoluteTime gExtHoldAt;
+// 2.9.77：只认第三方键盘的那个容器（里面是 _UISizeTrackingView / 远程视图），切换瞬间系统键盘的旧容器（233）还在，量它会多补 → 先冲高 60
 static CGFloat KKCompatH(void) {
-    static Class cc; if (!cc) cc = objc_getClass("_UIKBCompatInputView");
+    static Class cc, st; if (!cc) { cc = objc_getClass("_UIKBCompatInputView"); st = objc_getClass("_UISizeTrackingView"); }
     for (UIView *b in gBackdrops.allObjects) {
         if (!b.window) continue;
         UIView *h = b.superview; while (h && ![NSStringFromClass(h.class) isEqualToString:@"UIInputSetHostView"]) h = h.superview;
-        for (UIView *c in h.subviews) if ([c isKindOfClass:cc]) return c.bounds.size.height;
+        for (UIView *c in h.subviews) if ([c isKindOfClass:cc]) for (UIView *x in c.subviews) if (st && [x isKindOfClass:st]) return c.bounds.size.height;
     }
     return -1;
 }
@@ -2805,6 +2806,10 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         if (KKOn() && !gSB && KKInKBMode() && KKB(@"ToolbarEnabled") && !land && !mExt && !KKExtKBNow()) e.top += KKEmbedH();
         if (KKOn() && !gSB && !land && (mExt || KKExtKBNow()) && KKExtHolding()) {   // 2.9.76：见 gExtHoldH
             CGFloat ch = KKCompatH();
+            NSString *ck = [NSString stringWithFormat:@"com.hark.keykit.extcont.%.0f", UIScreen.mainScreen.bounds.size.width];
+            static CGFloat mem = -1; if (mem < 0) mem = [[NSUserDefaults standardUserDefaults] doubleForKey:ck];
+            if (ch > 240 && fabs(ch - mem) > 0.5) { mem = ch; [[NSUserDefaults standardUserDefaults] setDouble:ch forKey:ck]; }
+            if (ch <= 0) ch = mem > 0 ? mem : -1;   // 第三方容器还没建：按上次见过的第三方内容高度
             if (ch > 0) { CGFloat extra = gExtHoldH - (ch + e.bottom); if (extra > 0.5 && extra < 150) e.bottom += extra; }
             KKTL([NSString stringWithFormat:@"保持 ch%.0f b%.0f", ch, e.bottom]);
             return e;
