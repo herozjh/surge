@@ -130,54 +130,6 @@
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>key</key>
-			<string>Glass</string>
-			<key>kkColor</key>
-			<string>32ADE6</string>
-			<key>kkSymbol</key>
-			<string>sparkles</string>
-			<key>label</key>
-			<string>玻璃质感</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>GlassTopRound</string>
-			<key>kkColor</key>
-			<string>32ADE6</string>
-			<key>kkSymbol</key>
-			<string>rectangle.roundedtop</string>
-			<key>label</key>
-			<string>顶部圆角</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>KeyRound</string>
-			<key>kkColor</key>
-			<string>5E5CE6</string>
-			<key>kkSymbol</key>
-			<string>keyboard</string>
-			<key>label</key>
-			<string>键盘圆角</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
 			<string>GlassMenu</string>
 			<key>kkColor</key>
 			<string>32ADE6</string>
@@ -185,22 +137,6 @@
 			<string>text.bubble</string>
 			<key>label</key>
 			<string>玻璃菜单</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>TextureKeys</string>
-			<key>kkColor</key>
-			<string>FF9500</string>
-			<key>kkSymbol</key>
-			<string>square.on.square</string>
-			<key>label</key>
-			<string>质感按键</string>
 		</dict>
 		<dict>
 			<key>action</key>

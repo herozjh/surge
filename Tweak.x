@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.5"
+#define KKVERSION @"2.9.6"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -93,6 +93,8 @@
 @end
 @interface UIKBRenderConfig : NSObject
 @property (nonatomic) BOOL lightKeyboard;
+@end
+@interface UIKBRenderer : NSObject
 @end
 @interface UIKBRenderFactory : NSObject
 - (UIKBRenderConfig *)renderConfig;
@@ -1272,6 +1274,20 @@ static void KKStopHold(void) { [gHoldTimer invalidate]; gHoldTimer = nil; }
 }
 @end
 
+// 2.9.6：工具栏和底栏共用的图标字号（底栏以前是 18，比工具栏大）
+static CGFloat KKToolGlyph(void) { return KKBtnIcon() - 1; }
+// 上一次工具栏（按键风格、均分）算出来的按钮宽，底栏用同一个宽度；没有工具栏时按一行 10 个、两边 7pt 算
+static CGFloat gToolbarBtnW;
+static const CGFloat kKKEdge = 7;   // iOS 26 真机键盘两侧边距（kk-english.jpg 量得 ≈7pt）
+static CGFloat KKDefaultBtnW(CGFloat W) { return floor((W - kKKEdge * 2 - 6 * 9) / 10); }
+// 圆角面板（半径 R）里，离面板边 dy 处放一个圆角 r 的方块：方块离侧边至少要多远才不会被面板圆角切到。
+// 连续曲率圆角比同半径圆弧更「深」，调用方传 R 时按 1.1 倍放大
+static CGFloat KKCornerClear(CGFloat R, CGFloat dy, CGFloat r) {
+    if (R <= 0 || dy + r >= R) return 0;
+    CGFloat a = R - r, b = R - dy - r;
+    if (a <= b) return R;
+    return MAX(0, R - sqrt(a * a - b * b) - r);
+}
 static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     NSArray *info = KKActionMap()[aid];
     KKButton *b = [KKButton buttonWithType:UIButtonTypeSystem];
@@ -1279,7 +1295,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     NSString *sym = info[2];
     UIImage *img = nil;
     // 按键风格 / iOS 26：线条图标、常规字重、比按钮小一号，颜色统一深灰
-    if (pill || gStyle26) img = KKOutlineSymbol(sym, label ? 12 : (pill ? KKBtnIcon() - 1 : 15), UIImageSymbolWeightRegular);
+    if (pill || gStyle26) img = KKOutlineSymbol(sym, label ? 12 : (pill ? KKToolGlyph() : 15), UIImageSymbolWeightRegular);
     if (!img) img = KKSymbol(sym, label ? 12 : (pill ? KKBtnIcon() : 15), UIImageSymbolWeightRegular);
     if (img) [b setImage:img forState:UIControlStateNormal];
     if (label || !img) {
@@ -1296,7 +1312,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
         [b setTitleColor:b.tintColor forState:UIControlStateNormal];
         b.layer.cornerRadius = 5.5;   // 工具栏图标按钮固定小圆角，不跟 KeyRound 放大
         b.layer.cornerCurve = kCACornerCurveContinuous;
-        if (KKB(@"TextureKeys")) { b.layer.borderWidth = 0.5; b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor; }
+        if (KKTextureOn()) { b.layer.borderWidth = 0.5; b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor; }
         if (!gStyle26) {
             b.layer.shadowColor = UIColor.blackColor.CGColor;
             b.layer.shadowOpacity = 0.32;
@@ -1354,6 +1370,10 @@ static BOOL KKExtKB(void) {
     return gExtKB;
 }
 // 顶部圆角：iOS 26 风格固定 26pt；否则看「顶部圆角」开关（22pt）
+// 2.9.6：设置页去掉「玻璃质感 / 顶部圆角 / 键盘圆角 / 质感按键」——iOS 26 风格 / 图片主题下它们被覆盖或不符合 iOS 26 外观。
+// 关掉 iOS 26 风格时仍按存的值（默认 玻璃开、键盘圆角开、顶部圆角关、质感关）
+static BOOL KKGlassOn(void) { return gStyle26 || gPicTheme || KKB(@"Glass"); }
+static BOOL KKTextureOn(void) { return !gStyle26 && !gPicTheme && KKB(@"TextureKeys"); }
 static BOOL KKTopRound(void) { return KKOn() && (gStyle26 || (KKB(@"GlassTopRound") && KKB(@"Glass"))); }
 static CGFloat KKTopRadius(void) { return gStyle26 ? 32 : 22; }   // iOS 26 真机键盘顶部圆角约 32pt
 
@@ -1363,7 +1383,7 @@ static CGFloat KKTopRadius(void) { return gStyle26 ? 32 : 22; }   // iOS 26 真�
 @property (strong) UIVisualEffectView *panel;
 @property (strong) NSMutableArray<UIScrollView *> *rows;
 @property NSInteger builtGen;
-@property CGFloat builtW, builtRowH;
+@property CGFloat builtW, builtRowH, builtTop;
 @property BOOL builtHidden;
 - (void)rebuild;
 @end
@@ -1408,7 +1428,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
 @implementation KKToolbar
 - (instancetype)init {
     CGFloat h = KKRowH() * KKToolbarRowCountFor(gToolbarItems.count) + 4;
-    BOOL glass = KKB(@"Glass") && !gMakeEmbedded;
+    BOOL glass = KKGlassOn() && !gMakeEmbedded;
     self = [super initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, h) inputViewStyle:(glass || gMakeEmbedded) ? UIInputViewStyleDefault : UIInputViewStyleKeyboard];
     if (self) {
         self.glass = glass;
@@ -1446,7 +1466,13 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
     return CGSizeMake(UIViewNoIntrinsicMetric, KKRowH() * KKToolbarRowCountFor(gToolbarItems.count) + 4);
 }
 - (BOOL)isStale {
-    return self.builtGen != gPrefsGen || self.builtHidden != gToolbarHidden || fabs(self.builtW - self.bounds.size.width) > 0.5 || fabs(self.builtRowH - KKRowH()) > 0.5;
+    return self.builtGen != gPrefsGen || self.builtHidden != gToolbarHidden || fabs(self.builtW - self.bounds.size.width) > 0.5 || fabs(self.builtRowH - KKRowH()) > 0.5 ||
+        fabs(self.builtTop - [self panelTop]) > 0.5;
+}
+// 工具栏顶边离「圆角面板」顶边多远：嵌在候选栏里时 = 在候选栏里的 y；自己是玻璃面板时 = 0
+- (CGFloat)panelTop {
+    if (self.embedded) return MAX(0, self.frame.origin.y);
+    return 0;
 }
 - (void)rebuild {
     KKStopHold();
@@ -1464,34 +1490,48 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
     CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
     BOOL landscape = W > UIScreen.mainScreen.bounds.size.height;
     CGFloat bh = pill ? MIN(KKBtnH(), rowH - (KKSharedMode() ? 6 : 8)) : rowH - 8, by = (rowH - bh) / 2;
+    // 2.9.6：两侧边距和按键一样 7pt；面板顶部是圆角时，按按钮离面板顶的距离算出不被圆角切到的最小边距，两边相同 → 整行居中
+    self.builtTop = [self panelTop];
+    BOOL rounded = (self.embedded && KKTopRound()) || (self.panel != nil);
+    CGFloat R = rounded ? KKTopRadius() * 1.1 : 0;
+    CGFloat y0 = KKSharedMode() ? 0 : 1;
+    CGFloat side = pill ? kKKEdge : 6, gap = 6;
+    side = MAX(side, ceil(KKCornerClear(R, self.builtTop + y0 + by, pill ? 5.5 : 0)) + 1);
     for (NSInteger i = 0; i < n; i++) {
         NSUInteger from = i * per, to = MIN(items.count, from + per);
         if (from >= items.count) break;   // 实际行数少于 n 时空行不画
         UIScrollView *sv = [UIScrollView new];
         sv.showsHorizontalScrollIndicator = NO;
-        sv.alwaysBounceHorizontal = YES;
+        sv.alwaysBounceHorizontal = NO;
         sv.delaysContentTouches = NO;
-        CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
-        if (self.embedded && KKTopRound()) side = gStyle26 ? 18 : 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
-        // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
+        if (@available(iOS 11.0, *)) sv.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+        // 按键风格：一样宽，按本行个数（最多 10 / 横屏 14）铺满两侧边距之间
         BOOL even = pill && !label && to > from;
         CGFloat ew = 0;
         if (even) {
             NSUInteger maxCols = landscape ? 14 : 10;
-            NSUInteger want = to - from;   // 本行要显示的图标数
-            NSUInteger cols = want < maxCols ? want : maxCols;   // 不满10个就按实际数铺满一行，全部显示
+            NSUInteger want = to - from;
+            NSUInteger cols = want < maxCols ? want : maxCols;
             ew = floor((W - side * 2 - gap * (cols - 1)) / cols);
-            CGFloat used = ew * (to - from) + gap * (to - from - 1);
-            if (used < W - side * 2) x = round((W - used) / 2);   // 不满一行时居中
+            if (i == 0 && !landscape) gToolbarBtnW = ew;
         }
+        NSMutableArray<KKButton *> *bs = [NSMutableArray array];
+        CGFloat total = 0;
         for (NSUInteger k = from; k < to; k++) {
             KKButton *b = KKMakeButton(items[k], label, pill, bh);
             CGFloat bw = even ? ew : b.frame.size.width;
-            b.frame = CGRectMake(x, by, bw, bh);
-            [sv addSubview:b];
-            x += bw + gap;
+            b.frame = CGRectMake(0, by, bw, bh);
+            [bs addObject:b];
+            total += bw + (k > from ? gap : 0);
         }
-        sv.contentSize = CGSizeMake(x - gap + side, rowH);
+        // 放得下就整组居中（左右留白相等）；放不下从左侧边距开始，可横向滚动
+        CGFloat x = (total <= W - side * 2) ? round((W - total) / 2) : side;
+        for (KKButton *b in bs) {
+            CGRect f = b.frame; f.origin.x = x; b.frame = f;
+            [sv addSubview:b];
+            x += f.size.width + gap;
+        }
+        sv.contentSize = CGSizeMake(MAX(W, x - gap + side), rowH);
         [self addSubview:sv];
         [self.rows addObject:sv];
     }
@@ -1514,9 +1554,12 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
     for (NSUInteger i = 0; i < self.rows.count; i++) {
         UIScrollView *sv = self.rows[i];
         sv.frame = CGRectMake(0, y0 + i * rowH, w, rowH);
-        // 按钮不够一屏时居中
-        CGFloat cw = sv.contentSize.width;
-        sv.contentInset = (cw < w && !(sv.subviews.firstObject.frame.origin.x > 12)) ? UIEdgeInsetsMake(0, (w - cw) / 2, 0, 0) : UIEdgeInsetsZero;
+        // 2.9.6：居中已在 rebuild 里按宽度算好；不再用 contentInset 居中（2.9.5 起偏左：旧 inset / 偏移残留）
+        sv.contentInset = UIEdgeInsetsZero;
+        BOOL fits = sv.contentSize.width <= w + 0.5;
+        sv.scrollEnabled = !fits;
+        sv.alwaysBounceHorizontal = !fits;
+        if (fits && sv.contentOffset.x != 0) sv.contentOffset = CGPointZero;
     }
 }
 @end
@@ -1539,7 +1582,7 @@ static BOOL KKToolbarWanted(UIResponder *r) {
 
 static UIView *KKToolbarFor(UIResponder *r) {
     KKToolbar *t = objc_getAssociatedObject(r, kKKToolbarKey);
-    if (t && t.glass != KKB(@"Glass")) t = nil;   // 玻璃开关变了：重建
+    if (t && t.glass != KKGlassOn()) t = nil;   // 玻璃开关变了：重建
     if (!t) { t = [KKToolbar new]; objc_setAssociatedObject(r, kKKToolbarKey, t, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
     return t;
 }
@@ -2150,6 +2193,22 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
     }
 }
 
+// 2.9.6：iOS 26 两侧边距。系统 iPhone 键盘最外侧按键离边只有半个键距（3pt），iOS 26 真机约 7pt（kk-english.jpg）。
+// 只在画面上把整块按键（键盘图、按下放大气泡、长按弹窗、滑键提示都在 UIKeyboardLayoutStar 的子层里）横向缩一点：
+// sublayerTransform 绕中心缩放，只影响显示、不影响触摸——点击判定仍按系统原来的按键区域（边缘几 pt 的差距只会让边上更好点）
+static void KKApplyKeyInset(UIView *star) {
+    CGFloat W = star.bounds.size.width;
+    BOOL want = KKOn() && !gSafeMode && (gStyle26 || gPicTheme) && !KKExtKB() &&
+        UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone && W > 200;
+    CATransform3D t = CATransform3DIdentity;
+    if (want) {
+        CGFloat m0 = 3, m = kKKEdge;
+        CGFloat sx = (W - 2 * m) / (W - 2 * m0);
+        if (sx > 0.9 && sx < 1) t = CATransform3DMakeScale(sx, 1, 1);
+    }
+    if (!CATransform3DEqualToTransform(star.layer.sublayerTransform, t)) star.layer.sublayerTransform = t;
+}
+
 %group Swipe
 
 %hook UIKeyboardLayoutStar
@@ -2243,6 +2302,7 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
 - (void)layoutSubviews {
     %orig;
     KKUpdateHints(self);
+    KKApplyKeyInset(self);
 }
 
 - (void)setKeyplaneName:(NSString *)name {
@@ -2267,6 +2327,8 @@ static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
 
 @interface KKDockBox : UIScrollView
 @property NSInteger gen;
+@property BOOL pillStyle;
+@property (strong) UIView *globeBG, *micBG;   // 2.9.6：系统地球 / 麦克风后面垫的按键风格底块
 @property (strong) NSMutableArray<UIView *> *buttons;
 @property (weak) UIView *globe, *mic;
 @end
@@ -2274,6 +2336,18 @@ static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
 @end
 
 // 系统地球 / 麦克风图标本身的中心（按钮的点击区域比图标高，用它的中心会偏下）；最多看 40 个子视图
+static UIView *KKGlyphView(UIView *c) {
+    UIView *best = nil;
+    NSMutableArray *q = [NSMutableArray arrayWithObject:c];
+    NSUInteger i = 0;
+    while (i < q.count && i < 40) {
+        UIView *v = q[i++];
+        if (v != c && !v.hidden && v.bounds.size.width > 4 && v.bounds.size.height > 4 &&
+            (([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image) || v.layer.contents)) { best = v; break; }
+        [q addObjectsFromArray:v.subviews];
+    }
+    return best;
+}
 static CGFloat KKGlyphMidY(UIView *c, UIView *inView) {
     UIView *best = nil;
     NSMutableArray *q = [NSMutableArray arrayWithObject:c];
@@ -2288,6 +2362,103 @@ static CGFloat KKGlyphMidY(UIView *c, UIView *inView) {
     return CGRectGetMidY([t convertRect:t.bounds toView:inView]);
 }
 static UIColor *KKDockColor(void) { return KKGlyphColor(); }
+
+// 系统按钮后面垫一块按键风格的底
+static UIView *KKDockBG(UIView *dock, UIView *cur) {
+    UIView *bg = cur ?: [UIView new];
+    bg.userInteractionEnabled = NO;
+    bg.backgroundColor = KKPillColors()[0];
+    bg.layer.cornerRadius = 5.5;
+    bg.layer.cornerCurve = kCACornerCurveContinuous;
+    if (bg.superview != dock) [dock insertSubview:bg atIndex:0];
+    else [dock sendSubviewToBack:bg];
+    return bg;
+}
+// 把系统地球 / 麦克风挪到槽位中心并缩放到和我们的图标一样大（transform，点击区域跟着走）
+static void KKPlaceSysButton(UIView *dock, UIView *btn, CGPoint target, CGFloat dockOff) {
+    btn.transform = CGAffineTransformIdentity;
+    UIView *gv = KKGlyphView(btn) ?: btn;
+    CGRect gf = [gv convertRect:gv.bounds toView:dock];
+    CGRect bf = [btn convertRect:btn.bounds toView:dock];
+    CGPoint G = CGPointMake(CGRectGetMidX(bf), CGRectGetMidY(bf)), gc = CGPointMake(CGRectGetMidX(gf), CGRectGetMidY(gf));
+    UIImage *ref = KKOutlineSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular);
+    CGFloat want = ref ? MAX(ref.size.width, ref.size.height) : KKToolGlyph() * 1.2;
+    CGFloat have = MAX(gf.size.width, gf.size.height);
+    CGFloat sc = (gv != btn && have > 4) ? MIN(MAX(want / have, 0.6), 1.2) : 1;
+    CGFloat tx = target.x - G.x - sc * (gc.x - G.x), ty = target.y + dockOff - G.y - sc * (gc.y - G.y);
+    // transform 是在按钮自身坐标系里，按钮的父视图若有缩放这里忽略（系统底栏没有）
+    btn.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(tx, ty));
+}
+static CGFloat KKScreenCornerRadius(void) {
+    static CGFloat r = -1;
+    if (r < 0) {
+        r = 0;
+        @try { id v = [UIScreen.mainScreen valueForKey:@"_displayCornerRadius"]; if ([v respondsToSelector:@selector(doubleValue)]) r = [v doubleValue]; } @catch (NSException *e) {}
+    }
+    return r;
+}
+static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIView *mic, NSInteger per, CGFloat dockOff) {
+    CGFloat W = dock.bounds.size.width;
+    globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity;
+    BOOL gOn = globe && !globe.hidden, mOn = mic && !mic.hidden;
+    CGFloat cy = 22;
+    if (globe) cy = KKGlyphMidY(globe, dock); else if (mic) cy = KKGlyphMidY(mic, dock);
+    CGFloat bh = KKBtnH();
+    CGFloat def = KKDefaultBtnW(W);
+    CGFloat bw = gToolbarBtnW > 0 ? MIN(gToolbarBtnW, def * 1.6) : def;   // 和工具栏按钮同宽
+    // 两侧边距：7pt，且按钮下沿不被屏幕圆角切到（离屏幕底越近，圆角吃得越多）
+    CGFloat side = kKKEdge;
+    UIWindow *win = dock.window;
+    if (win) {
+        CGRect r = [dock convertRect:CGRectMake(0, cy - bh / 2 + dockOff, W, bh) toView:win];
+        CGFloat db = win.bounds.size.height - CGRectGetMaxY(r);
+        side = MAX(side, ceil(KKCornerClear(KKScreenCornerRadius() * 1.1, MAX(0, db), 5.5)) + 1);
+        CGFloat lx = CGRectGetMinX(r), rx = win.bounds.size.width - CGRectGetMaxX(r);
+        side = MAX(side - MIN(lx, rx), kKKEdge);
+    }
+    NSUInteger n = box.buttons.count;
+    NSUInteger slotsItems = MIN((NSUInteger)MAX(per, 1), MAX(n, (NSUInteger)1));
+    if (n == 0) slotsItems = 0;
+    NSUInteger N = slotsItems + (gOn ? 1 : 0) + (mOn ? 1 : 0);
+    if (N == 0) { box.hidden = YES; return; }
+    CGFloat span = W - side * 2;
+    if (N * bw + (N - 1) * 6 > span) bw = floor((span - 6 * (N - 1)) / N);
+    // 槽位中心均分：第一个贴左边距、最后一个贴右边距（只有一个时居中）
+    CGFloat pitch = N > 1 ? (span - bw) / (N - 1) : 0;
+    CGFloat (^cx)(NSUInteger) = ^CGFloat(NSUInteger k) { return N > 1 ? side + bw / 2 + k * pitch : W / 2; };
+    NSUInteger k = 0;
+    if (gOn) {
+        CGPoint c = CGPointMake(cx(0), cy);
+        box.globeBG = KKDockBG(dock, box.globeBG);
+        box.globeBG.hidden = NO;
+        box.globeBG.frame = CGRectMake(round(c.x - bw / 2), round(cy - bh / 2 + dockOff), bw, bh);
+        KKPlaceSysButton(dock, globe, c, dockOff);
+        k = 1;
+    } else box.globeBG.hidden = YES;
+    if (mOn) {
+        CGPoint c = CGPointMake(cx(N - 1), cy);
+        box.micBG = KKDockBG(dock, box.micBG);
+        box.micBG.hidden = NO;
+        box.micBG.frame = CGRectMake(round(c.x - bw / 2), round(cy - bh / 2 + dockOff), bw, bh);
+        KKPlaceSysButton(dock, mic, c, dockOff);
+    } else box.micBG.hidden = YES;
+    if (!slotsItems) { box.hidden = YES; return; }
+    box.hidden = NO;
+    // 自己的按钮放在一个横向分页的盒子里：盒子只盖住自己的槽位，不挡地球 / 麦克风的点击
+    CGFloat step = N > 1 ? pitch : bw;
+    CGFloat pad = (step - bw) / 2;
+    CGFloat boxW = step * slotsItems;
+    box.frame = CGRectMake(round(cx(k) - bw / 2 - pad), round(cy - bh / 2 + dockOff), boxW, bh);
+    for (NSUInteger i = 0; i < n; i++) {
+        NSUInteger page = i / slotsItems, j = i % slotsItems;
+        box.buttons[i].frame = CGRectMake(page * boxW + pad + j * step, 0, bw, bh);
+    }
+    NSUInteger pages = (n + slotsItems - 1) / slotsItems;
+    box.contentSize = CGSizeMake(MAX(pages, (NSUInteger)1) * boxW, bh);
+    box.scrollEnabled = pages > 1;
+    box.pagingEnabled = YES;
+    [dock bringSubviewToFront:box];
+}
 
 %group Dock
 %hook UIKeyboardDockView
@@ -2311,7 +2482,7 @@ static UIColor *KKDockColor(void) { return KKGlyphColor(); }
     }
     if (!on) {
         // 关掉底栏：系统按钮恢复原样
-        if (box) { box.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
+        if (box) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
         return;
     }
     // 底栏模式：0 都隐藏 1 仅地球 2 仅听写 3 都保留
@@ -2322,19 +2493,32 @@ static UIColor *KKDockColor(void) { return KKGlyphColor(); }
     BOOL text = [KKP(@"DockStyle") integerValue] == 1;
     NSInteger per = MIN(MAX([KKP(@"DockPerPage") integerValue], 1), 8);
     BOOL paging = KKB(@"DockPaging");
-    if (!box || box.gen != gPrefsGen) {
+    // 2.9.6：iOS 26 风格 / 图片主题且不是文字底栏时，底栏和工具栏一样：每个图标一个按键色圆角块，均分排开（地球 / 麦克风也垫同样的块）
+    BOOL pillStyle = (gStyle26 || gPicTheme) && !text;
+    if (!box || box.gen != gPrefsGen || box.pillStyle != pillStyle) {
+        [box.globeBG removeFromSuperview]; [box.micBG removeFromSuperview];
         [box removeFromSuperview];
         box = [KKDockBox new];
         box.gen = gPrefsGen;
+        box.pillStyle = pillStyle;
         box.buttons = [NSMutableArray array];
         box.showsHorizontalScrollIndicator = NO;
         box.showsVerticalScrollIndicator = NO;
         box.delaysContentTouches = NO;
         box.pagingEnabled = YES;
         box.clipsToBounds = YES;
+        box.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
         NSUInteger n = paging ? items.count : MIN(items.count, (NSUInteger)per);
         UIColor *dockC = KKDockColor();   // 和系统地球/麦克风同一种灰
         for (NSUInteger i = 0; i < n; i++) {
+            if (pillStyle) {
+                // 和工具栏按钮同一个构造：同底色 / 圆角 5.5 / 无阴影 / 同字号同颜色的线条图标
+                KKButton *b = KKMakeButton(items[i], NO, YES, KKBtnH());
+                b.isDock = YES;
+                [box addSubview:b];
+                [box.buttons addObject:b];
+                continue;
+            }
             KKButton *b = KKMakeButton(items[i], text, NO, 40);
             b.isDock = YES;
             b.tintColor = dockC;
@@ -2342,7 +2526,7 @@ static UIColor *KKDockColor(void) { return KKGlyphColor(); }
             b.contentEdgeInsets = UIEdgeInsetsZero;
             b.imageEdgeInsets = UIEdgeInsetsZero; b.titleEdgeInsets = UIEdgeInsetsZero;
             if (text) { [b setImage:nil forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; b.titleLabel.adjustsFontSizeToFitWidth = YES; b.titleLabel.minimumScaleFactor = 0.6; }
-            else { [b setTitle:nil forState:UIControlStateNormal]; [b setImage:KKOutlineSymbol(KKActionMap()[items[i]][2], 18, UIImageSymbolWeightRegular) forState:UIControlStateNormal]; }
+            else { [b setTitle:nil forState:UIControlStateNormal]; [b setImage:KKOutlineSymbol(KKActionMap()[items[i]][2], KKToolGlyph(), UIImageSymbolWeightRegular) forState:UIControlStateNormal]; }
             [box addSubview:b];
             [box.buttons addObject:b];
         }
@@ -2354,6 +2538,8 @@ static UIColor *KKDockColor(void) { return KKGlyphColor(); }
     // 底栏整体下移：先把上次的位移清掉再量位置，最后一起往下挪
     CGFloat dockOff = KKD(@"DockOffset");
     globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity;
+    if (pillStyle) { KKLayoutDockPills(self, box, globe, mic, per, dockOff); return; }
+    box.globeBG.hidden = YES; box.micBG.hidden = YES;
     CGFloat left = 12, right = W - 12;
     CGFloat cy = 22;
     BOOL haveY = NO;
@@ -2621,7 +2807,7 @@ static int KKKeyClass(NSString *kid, UIKBTree *key, UIKBTree *kp) {
 static BOOL KKLookActive(void) {
     if (!KKOn()) return NO;
     if (gSafeMode) return NO;
-    return gStyle26 || gPicTheme || KKB(@"ColorsEnabled") || KKB(@"TextureKeys");
+    return gStyle26 || gPicTheme || KKB(@"ColorsEnabled") || KKTextureOn();
 }
 
 // 系统是不是要把这个回车画成蓝色（前往 / 搜索 / 发送 可用时）：看系统原本给的底色名字 / 颜色。
@@ -2692,7 +2878,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
     if (!gTraitLock) return;
     @synchronized (gTraitLock) {
     @try {
-        BOOL colors = KKB(@"ColorsEnabled"), texture = KKB(@"TextureKeys");
+        BOOL colors = KKB(@"ColorsEnabled"), texture = KKTextureOn();
         BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
         NSString *LD = light ? @"L" : @"D";
         NSString *kid = KKKeyID(key);
@@ -2860,6 +3046,28 @@ static void KKRedrawKeyplanes(void) {
         if (KKGradientNameless(self)) return KKFallbackCGGradient();
     }
     return %orig;
+}
+%end
+// 2.9.6：回车「前往」蓝色被画成灰 #7B7B7B（用户截图取色，= #007AFF 的亮度），2.9.5 钩 usesRGBColors 没用。
+// 根因：UIKBRenderer 先走一遍「颜色探测」（detectColorsForGradient: → 按颜色名 detectColorsForNamedColor:），
+// 按探测到的颜色决定位图格式（灰度 / RGB）。UIKBColorGradient 没有颜色名 → 什么都没探测到 → 灰度位图。
+// 修：探测到 UIKBColorGradient 时把它的 UIColor 也报给渲染器（_addDetectedColor:，系统自己的入口），位图按 RGB 画
+%hook UIKBRenderer
+- (void)detectColorsForGradient:(id)g {
+    %orig;
+    @try {
+        Class cgc = objc_getClass("UIKBColorGradient");
+        if (!g || !gIvColor || !cgc || ![g isKindOfClass:cgc]) return;
+        UIColor *c = object_getIvar(g, gIvColor);
+        if (![c isKindOfClass:UIColor.class]) return;
+        SEL add = NSSelectorFromString(@"_addDetectedColor:"), named = NSSelectorFromString(@"detectColorsForNamedColor:");
+        if ([self respondsToSelector:add]) {
+            CGColorRef cg = c.CGColor;
+            ((void (*)(id, SEL, CGColorRef))objc_msgSend)(self, add, cg);
+        } else if ([self respondsToSelector:named]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(self, named, KKRGBAString(c));
+        }
+    } @catch (NSException *e) {}
 }
 %end
 %end
@@ -3189,7 +3397,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         %init(Swipe);
         %init(Dock);
         KKInstallGradientGuards();
-        if (objc_getClass("UIKBGradient") && objc_getClass("UIKBColorGradient")) %init(GradGuard);
+        if (objc_getClass("UIKBGradient") && objc_getClass("UIKBColorGradient") && objc_getClass("UIKBRenderer")) %init(GradGuard);
         %init(Look);
         KKHookFactorySubclasses();
         if (!gSB) {
