@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.4"
+#define KKVERSION @"2.9.5"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -9,6 +9,7 @@
 #import <notify.h>
 #import <dlfcn.h>
 #import <roothide.h>
+#import <CoreImage/CoreImage.h>
 #import "Shared/KKShared.h"
 
 #pragma mark - 私有类声明
@@ -54,6 +55,7 @@
 - (CGGradientRef)CGGradient;
 - (double)opacity;
 - (void)setOpacity:(double)o;
+- (NSString *)flatColorName;
 - (BOOL)horizontal;
 - (void)setHorizontal:(BOOL)h;
 @end
@@ -69,6 +71,10 @@
 @end
 @interface UIKBRenderGeometry : NSObject
 @property (nonatomic) double roundRectRadius;
+@property (nonatomic) int popupBias;
+@property (nonatomic) unsigned long long concaveCorner;
+@property (nonatomic) BOOL tallPopup;
+@property (nonatomic) CGRect frame;
 @end
 @interface UIKBRenderTraits : NSObject
 @property (nonatomic, retain) UIKBGradient *backgroundGradient;
@@ -128,6 +134,11 @@ static BOOL gToolbarHidden;   // 用户临时隐藏工具栏
 static NSInteger gPrefsGen;   // 设置变化计数，用于缓存失效（每次 KKLoadPrefs 加一）
 // 由设置算出来的常用值（KKLoadPrefs 里算一次，热路径直接读）
 static BOOL gDebug, gOn, gStyle26, gCandFontOn;
+static NSInteger gPicTheme;   // 图片主题 101~106 / 200 自定义背景图；0 = 无图（旧版纯色主题值也当 0）
+static BOOL gPicDark;          // 图片偏暗：按键用深色玻璃 + 白字
+static BOOL gPicCustomDark;    // 自定义背景图算出来的深浅
+static BOOL KKPicLoad(void);
+static BOOL gFuncGrey;         // 功能键颜色：灰色（旧样式）；默认与字母键相同
 static BOOL gSafeMode;   // 安全模式：不接管长按/滑键触摸、不改按键渲染（排查用）
 static NSArray *gToolbarItems, *gDockItems;
 static NSMutableDictionary *gKeyStyleCache;   // 按键颜色（每代设置算一次）
@@ -170,7 +181,7 @@ static void KKLoadPrefs(void) {
     if (!gUnsandboxed) for (NSString *k in KKSecretKeys()) [m removeObjectForKey:k];
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
-    for (NSString *k in @[@"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"ThemeCharAlpha", @"ThemeFuncAlpha", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
+    for (NSString *k in @[@"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     gLookSig = [NSString stringWithFormat:@"kk%lx", (unsigned long)sig.hash];
@@ -178,12 +189,23 @@ static void KKLoadPrefs(void) {
     gOn = [m[@"Enabled"] boolValue];
     gStyle26 = gOn && [m[@"Style26"] boolValue];
     gSafeMode = [m[@"SafeMode"] boolValue];
+    gFuncGrey = [m[@"FuncKeyColor"] integerValue] == 1;
+    {
+        NSInteger th = [m[@"Theme"] integerValue];
+        gPicTheme = 0; gPicDark = NO;
+        if (gOn && !gSafeMode) {
+            if (th == 200) gPicTheme = 200;
+            else for (NSArray *e in KKPicThemes()) if ([e[0] integerValue] == th) { gPicTheme = th; gPicDark = [e[3] boolValue]; }
+        }
+    }
     gCandFontOn = gOn && ([m[@"CandFont"] integerValue] != 0 || [m[@"CandSize"] doubleValue] >= 10);
     gToolbarItems = KKValidActions(m[@"ToolbarItems"]);
     gDockItems = KKValidActions(m[@"DockItems"]);
     if (!gTraitLock) gTraitLock = [NSObject new];
+    if (!gPicLock) gPicLock = [NSObject new];
     @synchronized (gTraitLock) { gKeyStyleCache = [NSMutableDictionary dictionary]; }
     gCandFontCache = [NSMutableDictionary dictionary];
+    if (gPicTheme == 200) { KKPicLoad(); gPicDark = gPicCustomDark; }
     gPrefsGen++;
 }
 
@@ -246,7 +268,9 @@ static UIImage *KKOutlineSymbol(NSString *sym, CGFloat size, UIImageSymbolWeight
 static UIColor *KKGlyphColor(void) {
     static UIColor *c; static dispatch_once_t once;
     dispatch_once(&once, ^{ c = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.88 alpha:1] : [UIColor colorWithRed:0.36 green:0.37 blue:0.40 alpha:1];
+        if (gPicTheme) return gPicDark ? [UIColor colorWithWhite:0.96 alpha:1] : [UIColor colorWithRed:0.11 green:0.11 blue:0.12 alpha:1];   // 图片主题：跟图片深浅走
+        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) return [UIColor colorWithWhite:0.90 alpha:1];
+        return gStyle26 ? [UIColor colorWithRed:0.16 green:0.17 blue:0.19 alpha:1] : [UIColor colorWithRed:0.36 green:0.37 blue:0.40 alpha:1];   // iOS 26：深色线条图标
     }]; });
     return c;
 }
@@ -980,7 +1004,8 @@ static void KKPresentMenu(void) {
 
 #pragma mark - 颜色（每代设置算一次）
 
-// iOS 26 风格默认色：浅色 底 #D3D6DE 字符键白 功能键 #AEB3BD；深色 底 #2B2B2F 字符键 #6B6B70 功能键 #47474C（全部不透明）
+// iOS 26 风格默认色（2.9.5，按 iOS 26 真机截图取色）：浅色 底 #DEDFE4，所有按键（含功能键、空格）白 #FFFFFF，回车蓝 #007AFF；
+// 深色 底 #2A2A2C，按键 #3E3E40，回车 #0A84FF。「功能键颜色：灰色」时功能键浅 #AEB3BD / 深 #2C2C2E（全部不透明）
 static UIColor *KKRGB(int hex) { return [UIColor colorWithRed:((hex >> 16) & 255) / 255.0 green:((hex >> 8) & 255) / 255.0 blue:(hex & 255) / 255.0 alpha:1]; }
 static UIColor *KKOpaque(UIColor *c) { CGFloat r = 0, g = 0, b = 0, a = 1; [c getRed:&r green:&g blue:&b alpha:&a]; return [UIColor colorWithRed:r green:g blue:b alpha:1]; }
 // 半透明色先叠在底色上，得到不透明色（iOS 15 上半透明键色会画成黑键）
@@ -995,8 +1020,176 @@ static UIColor *KKBlend(UIColor *c, UIColor *base) {
 static UIColor *KKBaseColor(BOOL dark) {
     UIColor *bg = (KKOn() && KKB(@"ColorsEnabled")) ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
     if (bg) return KKOpaque(bg);
-    if (gStyle26) return dark ? KKRGB(0x2B2B2F) : KKRGB(0xD3D6DE);
+    if (gStyle26) return dark ? KKRGB(0x2A2A2C) : KKRGB(0xDEDFE4);
     return dark ? [UIColor colorWithWhite:0.10 alpha:1] : [UIColor colorWithRed:0.82 green:0.84 blue:0.87 alpha:1];
+}
+
+#pragma mark - 图片主题（2.9.5）
+
+// 背景图铺在键盘面板 + 候选栏（工具栏那一行）后面，按同一张图的不同部分显示（窗口坐标统一换算）。
+// 按键颜色不用真半透明（iOS 15 上半透明键色会画成黑键）：取按键正下方那块图的平均色，和白色玻璃预混成不透明色。
+static NSObject *gPicLock;
+static CGImageRef gPicCG;            // 当前背景图（已缩放 / 模糊）
+static NSString *gPicKey;
+static CGSize gPicSize;
+static uint8_t gPicGrid[32 * 24 * 4];   // 32x24 平均色网格，给按键取色
+static BOOL gPicGridOK;
+static CGRect gPicU, gPicKB;         // 窗口坐标：图片铺满的区域（候选栏顶到屏幕底）/ 键盘面板（按键）区域
+static NSString *gPicGeo = @"";
+static void KKRedrawKeyplanes(void);
+
+static NSString *KKPicPath(void) {
+    if (gPicTheme == 200) return jbroot(KKBGFILE);
+    for (NSArray *e in KKPicThemes()) if ([e[0] integerValue] == gPicTheme) return jbroot([NSString stringWithFormat:@"%@/%@.jpg", KKTHEMEDIR, e[2]]);
+    return nil;
+}
+static BOOL KKPicLoad(void) {
+    if (!gPicTheme || !gPicLock) return NO;
+    @synchronized (gPicLock) {
+        NSString *path = KKPicPath();
+        double blur = MIN(MAX(KKD(@"BgBlur"), 0), 40);
+        NSString *key = [NSString stringWithFormat:@"%@|%@|%.0f", path, KKP(@"BgStamp"), blur];
+        if (gPicKey && [gPicKey isEqualToString:key]) return gPicCG != NULL;
+        gPicKey = key;
+        if (gPicCG) { CGImageRelease(gPicCG); gPicCG = NULL; }
+        gPicGridOK = NO;
+        @try {
+            UIImage *img = path ? [UIImage imageWithContentsOfFile:path] : nil;
+            CGImageRef src = img.CGImage;
+            if (!src) return NO;
+            size_t w = CGImageGetWidth(src), h = CGImageGetHeight(src);
+            if (!w || !h) return NO;
+            double sc = MIN(1.0, 1179.0 / (double)w);
+            size_t W = MAX((size_t)1, (size_t)lround(w * sc)), H = MAX((size_t)1, (size_t)lround(h * sc));
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGContextRef ctx = CGBitmapContextCreate(NULL, W, H, 8, 0, cs, kCGImageAlphaNoneSkipLast);
+            CGImageRef base = NULL;
+            if (ctx) {
+                CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+                CGContextDrawImage(ctx, CGRectMake(0, 0, W, H), src);
+                base = CGBitmapContextCreateImage(ctx);
+                CGContextRelease(ctx);
+            }
+            if (base && blur > 0.5) {
+                CIImage *ci = [CIImage imageWithCGImage:base];
+                CIFilter *f = [CIFilter filterWithName:@"CIGaussianBlur"];
+                if (ci && f) {
+                    [f setValue:[ci imageByClampingToExtent] forKey:kCIInputImageKey];
+                    [f setValue:@(blur * 2) forKey:kCIInputRadiusKey];
+                    CIImage *out = [f.outputImage imageByCroppingToRect:ci.extent];
+                    static CIContext *cictx; if (!cictx) cictx = [CIContext contextWithOptions:nil];
+                    CGImageRef b = out ? [cictx createCGImage:out fromRect:ci.extent] : NULL;
+                    if (b) { CGImageRelease(base); base = b; }
+                }
+            }
+            if (base) {
+                gPicCG = base; gPicSize = CGSizeMake(W, H);
+                CGContextRef g = CGBitmapContextCreate(gPicGrid, 32, 24, 8, 32 * 4, cs, kCGImageAlphaNoneSkipLast);
+                if (g) {
+                    CGContextSetInterpolationQuality(g, kCGInterpolationHigh);
+                    CGContextDrawImage(g, CGRectMake(0, 0, 32, 24), base);
+                    CGContextRelease(g);
+                    gPicGridOK = YES;
+                    // 自定义背景图：按平均亮度判断深浅（深图用深色玻璃 + 白字）
+                    if (gPicTheme == 200) {
+                        double sum = 0;
+                        for (int i = 0; i < 32 * 24; i++) sum += 0.2126 * gPicGrid[i * 4] + 0.7152 * gPicGrid[i * 4 + 1] + 0.0722 * gPicGrid[i * 4 + 2];
+                        gPicCustomDark = sum / (32 * 24) < 140;
+                        gPicDark = gPicCustomDark;
+                    }
+                }
+            }
+            CGColorSpaceRelease(cs);
+        } @catch (NSException *e) {}
+        return gPicCG != NULL;
+    }
+}
+// 图片区域没量到之前的估计：屏幕底部 300pt
+static void KKPicAreas(CGRect *U, CGRect *KB) {
+    CGRect u = gPicU, kb = gPicKB;
+    if (CGRectIsEmpty(u) || CGRectIsEmpty(kb)) {
+        CGRect sb = UIScreen.mainScreen.bounds;
+        kb = CGRectMake(0, sb.size.height - 260, sb.size.width, 260);
+        u = CGRectMake(0, sb.size.height - 305, sb.size.width, 305);
+    }
+    *U = u; *KB = kb;
+}
+// 图片按「铺满」(aspect fill) 放进区域 U 后的位置
+static CGRect KKPicDrawRect(CGRect U) {
+    if (gPicSize.width < 1 || gPicSize.height < 1) return U;
+    CGFloat s = MAX(U.size.width / gPicSize.width, U.size.height / gPicSize.height);
+    CGFloat dw = gPicSize.width * s, dh = gPicSize.height * s;
+    return CGRectMake(CGRectGetMidX(U) - dw / 2, CGRectGetMidY(U) - dh / 2, dw, dh);
+}
+static CGRect KKPicContentsRect(CGRect win) {
+    CGRect U, KB; KKPicAreas(&U, &KB);
+    CGRect D = KKPicDrawRect(U);
+    if (D.size.width < 1 || D.size.height < 1) return CGRectMake(0, 0, 1, 1);
+    return CGRectMake((win.origin.x - D.origin.x) / D.size.width, (win.origin.y - D.origin.y) / D.size.height, win.size.width / D.size.width, win.size.height / D.size.height);
+}
+static CGFloat KKPicOpacity(void) { double o = KKD(@"BgOpacity"); if (o <= 0) o = 100; return MIN(MAX(o / 100.0, 0.2), 1.0); }
+// 某个按键（键盘平面坐标）正下方图片的平均色，和白色玻璃预混成不透明色
+static UIColor *KKPicKeyColor(CGRect f, BOOL greyFunc) {
+    if (!KKPicLoad() || !gPicGridOK) return nil;
+    CGRect U, KB; KKPicAreas(&U, &KB);
+    CGRect D = KKPicDrawRect(U);
+    CGRect k = CGRectMake(KB.origin.x + f.origin.x, KB.origin.y + f.origin.y, MAX(f.size.width, 1), MAX(f.size.height, 1));
+    // 网格坐标（网格第 0 行是图片顶部：位图上下颠倒存放，CG 位图行 0 在上）
+    double x0 = (k.origin.x - D.origin.x) / D.size.width * 32, x1 = (CGRectGetMaxX(k) - D.origin.x) / D.size.width * 32;
+    double y0 = (k.origin.y - D.origin.y) / D.size.height * 24, y1 = (CGRectGetMaxY(k) - D.origin.y) / D.size.height * 24;
+    int ix0 = MAX(0, MIN(31, (int)floor(x0))), ix1 = MAX(ix0, MIN(31, (int)ceil(x1) - 1));
+    int iy0 = MAX(0, MIN(23, (int)floor(y0))), iy1 = MAX(iy0, MIN(23, (int)ceil(y1) - 1));
+    double r = 0, g = 0, b = 0; int n = 0;
+    for (int y = iy0; y <= iy1; y++) for (int x = ix0; x <= ix1; x++) {
+        const uint8_t *p = gPicGrid + (y * 32 + x) * 4;
+        r += p[0]; g += p[1]; b += p[2]; n++;
+    }
+    if (!n) return nil;
+    r /= n * 255.0; g /= n * 255.0; b /= n * 255.0;
+    // 背景图不透明度：图片叠在底色上
+    CGFloat op = KKPicOpacity(), R = 0, G = 0, B = 0, A = 1;
+    [KKBaseColor(gPicDark) getRed:&R green:&G blue:&B alpha:&A];
+    r = r * op + R * (1 - op); g = g * op + G * (1 - op); b = b * op + B * (1 - op);
+    // 玻璃：亮图白 60%，暗图白 22%（功能键选灰色时淡一些）
+    double a = gPicDark ? (greyFunc ? 0.12 : 0.22) : (greyFunc ? 0.40 : 0.60);
+    r = a + r * (1 - a); g = a + g * (1 - a); b = a + b * (1 - a);
+    // 量化，减少不同颜色数（渐变对象 / 缓存图更少）
+    #define KKQ(v) (MIN(252, (int)lround((v) * 255 / 4.0) * 4) / 255.0)
+    return [UIColor colorWithRed:KKQ(r) green:KKQ(g) blue:KKQ(b) alpha:1];
+    #undef KKQ
+}
+// 量到图片 / 面板在窗口里的位置；变了就让键盘按新位置重新取色重画
+static void KKPicSetGeometry(CGRect U, CGRect KB) {
+    NSString *geo = [NSString stringWithFormat:@"p%.0f_%.0f_%.0f_%.0f_%.0f", U.origin.y, U.size.width, U.size.height, KB.origin.y, KB.size.height];
+    gPicU = U; gPicKB = KB;
+    if ([geo isEqualToString:gPicGeo]) return;
+    gPicGeo = geo;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @try { [[%c(UIKeyboardCache) sharedInstance] purge]; } @catch (NSException *e) {}
+        KKRedrawKeyplanes();
+    });
+}
+// 给一个容器（键盘面板 / 候选栏底）铺上背景图的对应部分（tag 3）
+static void KKPicApply(UIView *container) {
+    if (!container) return;
+    UIView *pv = [container viewWithTag:3];
+    BOOL want = gPicTheme && KKPicLoad();
+    if (!want) { if (pv) { pv.hidden = YES; pv.layer.contents = nil; } return; }
+    if (!pv) {
+        pv = [UIView new]; pv.tag = 3; pv.userInteractionEnabled = NO; pv.clipsToBounds = YES;
+        pv.layer.contentsGravity = kCAGravityResize;
+        [container addSubview:pv];
+    }
+    [container bringSubviewToFront:pv];
+    pv.hidden = NO;
+    pv.frame = container.bounds;
+    if ((__bridge CGImageRef)pv.layer.contents != gPicCG) pv.layer.contents = (__bridge id)gPicCG;
+    pv.alpha = KKPicOpacity();
+    if (container.window) pv.layer.contentsRect = KKPicContentsRect([container convertRect:container.bounds toView:nil]);
+}
+// iOS 26 风格的毛玻璃底：开着「毛玻璃底」、没开安全模式 / 降低透明度、没用图片主题
+static BOOL KKBlurWanted(void) {
+    return gStyle26 && KKB(@"Style26Blur") && !gSafeMode && !gPicTheme && !UIAccessibilityIsReduceTransparencyEnabled();
 }
 // 工具栏按钮的底色 / 图标色（动态色，每代设置只建一次）
 static NSArray *KKPillColors(void) {
@@ -1005,11 +1198,15 @@ static NSArray *KKPillColors(void) {
     BOOL ce = KKB(@"ColorsEnabled");
     UIColor *fl = ce ? KKHexColor(KKS(@"FuncBgL")) : nil, *fd = ce ? KKHexColor(KKS(@"FuncBgD")) : nil;
     UIColor *tl = ce ? KKHexColor(KKS(@"FuncFgL")) : nil, *td = ce ? KKHexColor(KKS(@"FuncFgD")) : nil;
-    BOOL s26 = gStyle26;
+    BOOL s26 = gStyle26, grey = gFuncGrey;
+    // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
+    UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
     UIColor *bg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+        if (pic) return pic;
         BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
-        if (dk) return fd ?: (s26 ? KKRGB(0x47474C) : [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92]);
-        return fl ?: (s26 ? KKRGB(0xAEB3BD) : [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92]);
+        // iOS 26：工具栏按钮和按键同色（默认白 / 深色 #3E3E40）；功能键选「灰色」时用灰
+        if (dk) return fd ?: (s26 ? KKRGB(grey ? 0x2C2C2E : 0x3E3E40) : [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92]);
+        return fl ?: (s26 ? KKRGB(grey ? 0xAEB3BD : 0xFFFFFF) : [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92]);
     }];
     UIColor *fg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
@@ -1128,7 +1325,9 @@ static void KKStyleGlassTint(UIView *tint, UITraitCollection *tc) {
     UIColor *bg = ce ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
     CGFloat strength = KKD(dark ? @"TintD" : @"TintL");
     if (strength <= 0 || strength > 1) strength = dark ? 0.45 : 0.5;
-    if (gStyle26) strength = 1;   // iOS 26 风格：不透明浅灰（和候选栏底色、预混键色同一个底）
+    // iOS 26 风格：默认毛玻璃（底色 70% 盖在系统材质上，按键仍是不透明白）；关了毛玻璃 / 降低透明度时不透明
+    if (gStyle26) strength = KKBlurWanted() ? (dark ? 0.66 : 0.72) : 1;
+    if (gPicTheme) { bg = nil; strength = 1; dark = gPicDark; }   // 图片主题：图片下面垫不透明底色（不透明度滑块用）
     if (!bg) bg = KKBaseColor(dark);
     tint.backgroundColor = [bg colorWithAlphaComponent:CGColorGetAlpha(bg.CGColor) * strength];
 }
@@ -1156,7 +1355,7 @@ static BOOL KKExtKB(void) {
 }
 // 顶部圆角：iOS 26 风格固定 26pt；否则看「顶部圆角」开关（22pt）
 static BOOL KKTopRound(void) { return KKOn() && (gStyle26 || (KKB(@"GlassTopRound") && KKB(@"Glass"))); }
-static CGFloat KKTopRadius(void) { return gStyle26 ? 26 : 22; }
+static CGFloat KKTopRadius(void) { return gStyle26 ? 32 : 22; }   // iOS 26 真机键盘顶部圆角约 32pt
 
 @interface KKToolbar : UIInputView
 @property BOOL glass;
@@ -1273,7 +1472,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
         sv.alwaysBounceHorizontal = YES;
         sv.delaysContentTouches = NO;
         CGFloat side = self.glass ? 9 : (pill ? 3 : 6), gap = 6, x = side;
-        if (self.embedded && KKTopRound()) side = gStyle26 ? 16 : 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
+        if (self.embedded && KKTopRound()) side = gStyle26 ? 18 : 14;   // 键盘顶部是圆角时，两头按钮往里收，别被圆角切到
         // 按键风格：和字母键一样高（42）、一样宽（一行 10 个，跟 QWERTY 列对齐）
         BOOL even = pill && !label && to > from;
         CGFloat ew = 0;
@@ -1454,13 +1653,25 @@ static void KKRoundAssist(UIView *av) {
 // 圆角面板又只包着按键，候选栏 / 工具栏那一行就会露出后面的 App
 static const void *kKKAVBGKey = &kKKAVBGKey;
 static UIColor *KKBaseColor(BOOL dark);
+static const void *kKKAVStyleKey = &kKKAVStyleKey;
 static UIView *KKAssistBackground(UIView *av, id bd) {
     UIView *bg = objc_getAssociatedObject(av, kKKAVBGKey);
-    BOOL want = KKOn() && gStyle26 && av.bounds.size.height > 1 && !KKExtKB();
+    BOOL want = KKOn() && (gStyle26 || gPicTheme) && av.bounds.size.height > 1 && !KKExtKB();
+    // 暗色图片主题：候选栏按深色外观画（候选词白字）；我们改过的才还原
+    BOOL darkAV = want && gPicTheme && gPicDark;
+    if (darkAV) { if (av.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) { av.overrideUserInterfaceStyle = UIUserInterfaceStyleDark; objc_setAssociatedObject(av, kKKAVStyleKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); } }
+    else if (objc_getAssociatedObject(av, kKKAVStyleKey)) { av.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified; objc_setAssociatedObject(av, kKKAVStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
     if (!want) { [bg removeFromSuperview]; return bg; }
     if (!bg) {
+        // 候选栏底：和键盘面板同样的三层——系统材质（毛玻璃）/ 着色 / 图片
         bg = [UIView new];
         bg.userInteractionEnabled = NO;
+        bg.clipsToBounds = YES;
+        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+        ev.tag = 1; ev.userInteractionEnabled = NO;
+        [bg addSubview:ev];
+        UIView *tint = [UIView new]; tint.tag = 2; tint.userInteractionEnabled = NO;
+        [bg addSubview:tint];
         objc_setAssociatedObject(av, kKKAVBGKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     UIView *bdv = [bd isKindOfClass:UIView.class] ? bd : nil;
@@ -1468,7 +1679,12 @@ static UIView *KKAssistBackground(UIView *av, id bd) {
         if (bdv.superview == av) [av insertSubview:bg aboveSubview:bdv]; else [av insertSubview:bg atIndex:0];
     }
     bg.frame = CGRectMake(0, 0, av.bounds.size.width, av.bounds.size.height + 2);
-    bg.backgroundColor = KKBaseColor(av.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    bg.backgroundColor = UIColor.clearColor;
+    UIView *ev = [bg viewWithTag:1], *tint = [bg viewWithTag:2];
+    ev.frame = bg.bounds; tint.frame = bg.bounds;
+    ev.hidden = !KKBlurWanted();
+    KKStyleGlassTint(tint, av.traitCollection);
+    KKPicApply(bg);
     bg.alpha = 1; bg.hidden = NO;
     return bg;
 }
@@ -2182,25 +2398,7 @@ static BOOL KKIsFuncKey(NSString *k, UIKBTree *key, UIKBTree *kp) {
     return NO;
 }
 
-// 主题表：每项 = 字符键浅色,功能键浅色,文字浅色,字符键深色,功能键深色,文字深色。
-// 表里的 alpha（0.90/0.95）和浓度滑块只决定和键盘底色混合的比例：最后都会预先叠到底色上变成不透明色（避免黑键）
-static NSArray *KKThemes(void) {
-    static NSArray *themes; static dispatch_once_t once;
-    dispatch_once(&once, ^{ themes = @[
-        @[],
-        @[@"rgba(225,250,240,0.950000)",@"rgba(160,225,200,0.900000)",@"rgba(20,80,60,1.000000)",@"rgba(90,205,165,0.950000)",@"rgba(60,150,120,0.950000)",@"rgba(200,255,235,1.000000)"],  // 1 薄荷
-        @[@"rgba(240,232,255,0.950000)",@"rgba(190,170,240,0.900000)",@"rgba(70,40,130,1.000000)",@"rgba(155,125,255,0.950000)",@"rgba(115,88,205,0.950000)",@"rgba(232,218,255,1.000000)"],  // 2 暮光
-        @[@"rgba(255,236,242,0.950000)",@"rgba(245,180,200,0.900000)",@"rgba(140,40,80,1.000000)",@"rgba(255,145,185,0.950000)",@"rgba(212,102,142,0.950000)",@"rgba(255,222,236,1.000000)"],  // 3 樱粉
-        @[@"rgba(230,242,255,0.950000)",@"rgba(160,200,245,0.900000)",@"rgba(20,60,120,1.000000)",@"rgba(105,172,255,0.950000)",@"rgba(72,132,212,0.950000)",@"rgba(218,236,255,1.000000)"],  // 4 海蓝
-        @[@"rgba(250,242,230,0.950000)",@"rgba(215,190,160,0.900000)",@"rgba(90,60,35,1.000000)",@"rgba(212,178,138,0.950000)",@"rgba(172,142,106,0.950000)",@"rgba(250,236,216,1.000000)"],  // 5 奶咖
-        @[@"rgba(60,60,66,0.950000)",@"rgba(30,30,34,0.900000)",@"rgba(255,255,255,1.000000)",@"rgba(72,72,78,0.950000)",@"rgba(42,42,46,0.950000)",@"rgba(255,255,255,1.000000)"],  // 6 墨黑
-        @[@"rgba(220,250,250,0.950000)",@"rgba(120,215,215,0.900000)",@"rgba(10,80,90,1.000000)",@"rgba(80,220,220,0.950000)",@"rgba(50,160,175,0.950000)",@"rgba(215,255,255,1.000000)"],  // 7 极光
-        @[@"rgba(255,240,225,0.950000)",@"rgba(255,190,140,0.900000)",@"rgba(130,60,20,1.000000)",@"rgba(255,165,110,0.950000)",@"rgba(220,120,70,0.950000)",@"rgba(255,235,215,1.000000)"],  // 8 晚霞
-        @[@"rgba(225,245,230,0.950000)",@"rgba(140,205,160,0.900000)",@"rgba(20,70,40,1.000000)",@"rgba(105,195,135,0.950000)",@"rgba(60,140,90,0.950000)",@"rgba(220,250,230,1.000000)"],  // 9 森林
-        @[@"rgba(255,245,248,0.950000)",@"rgba(245,205,220,0.900000)",@"rgba(120,50,80,1.000000)",@"rgba(250,215,228,0.950000)",@"rgba(210,150,180,0.950000)",@"rgba(255,240,246,1.000000)"]   // 10 樱雪
-    ]; });
-    return themes;
-}
+// 2.9.5：旧版纯色主题（薄荷 / 暮光 …）全部移除，改为图片主题（见「图片主题」）；存的旧主题值按默认处理
 static UIColor *KKParseRGBA(NSString *s) {
     NSString *in = [[s stringByReplacingOccurrencesOfString:@"rgba(" withString:@""] stringByReplacingOccurrencesOfString:@")" withString:@""];
     NSArray *pc = [in componentsSeparatedByString:@","];
@@ -2345,25 +2543,18 @@ static BOOL KKIsVariantTraits(UIKBRenderTraits *t) {
     return NO;
 }
 
-// 某类按键的颜色：主题 > 自定义配色 > iOS 26 风格默认色。底色一律预混成不透明，渐变对象也缓存。每代设置每类只算一次（调用方持锁）
-static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space) {
-    NSString *ck = [NSString stringWithFormat:@"%d%d%d", light, func, space];
+// 某类按键的颜色：自定义配色 > iOS 26 风格默认色。底色一律预混成不透明，渐变对象也缓存。每代设置每类只算一次（调用方持锁）
+// blue = 系统要画成蓝色的回车键（前往 / 搜索 / 发送 可用时）
+static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space, BOOL blue) {
+    NSString *ck = [NSString stringWithFormat:@"%d%d%d%d", light, func, space, blue];
     NSDictionary *hit = gKeyStyleCache[ck];
     if (hit) return hit;
     NSMutableDictionary *st = [NSMutableDictionary dictionary];
     UIColor *base = KKBaseColor(!light);
     UIColor *bg = nil;
-    NSInteger th = [KKP(@"Theme") integerValue];
-    NSArray *themes = KKThemes();
-    if (th > 0 && th < (NSInteger)themes.count) {
-        // 主题优先（iOS 26 风格开着也以主题色为准）
-        NSArray *tc = themes[th]; NSInteger o = light ? 0 : 3;
-        UIColor *c = KKParseRGBA(tc[o + (func ? 1 : 0)]);
-        double mul = KKD(func ? @"ThemeFuncAlpha" : @"ThemeCharAlpha") / 100.0;
-        if (mul <= 0) mul = 1;
-        if (c) bg = [c colorWithAlphaComponent:MIN(MAX(CGColorGetAlpha(c.CGColor) * mul, 0.05), 1.0)];
-        st[@"fg"] = tc[o + 2];
-        st[@"theme"] = @YES;
+    if (blue) {
+        // 蓝色回车：iOS 26 风格给标准系统蓝；其他情况保持系统原样
+        if (gStyle26) bg = light ? KKRGB(0x007AFF) : KKRGB(0x0A84FF);
     } else {
         if (KKB(@"ColorsEnabled")) {
             NSString *LD = light ? @"L" : @"D";
@@ -2372,8 +2563,9 @@ static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space) {
             if (fg) st[@"fg"] = KKRGBAString(fg);
         }
         if (!bg && gStyle26) {
-            BOOL f26 = func && !space;   // iOS 26：空格永远是白色字符键
-            bg = light ? (f26 ? KKRGB(0xAEB3BD) : KKRGB(0xFFFFFF)) : (f26 ? KKRGB(0x47474C) : KKRGB(0x6B6B70));
+            // iOS 26：功能键和字母键同色（默认）；「功能键颜色：灰色」时功能键用旧的冷灰。空格永远同字母键
+            BOOL grey = gFuncGrey && func && !space;
+            bg = light ? KKRGB(grey ? 0xAEB3BD : 0xFFFFFF) : KKRGB(grey ? 0x2C2C2E : 0x3E3E40);
         }
     }
     if (bg) {
@@ -2409,6 +2601,8 @@ static BOOL KKHasHan(NSString *s) {
 // 九宫格两侧整列和带汉字的键（选拼音）算功能键；拿不到交互类型时退回按名字判断
 static int KKKeyClass(NSString *kid, UIKBTree *key, UIKBTree *kp) {
     if ([kid isEqualToString:@"space"]) return 2;
+    NSString *ds0 = [key respondsToSelector:@selector(displayString)] ? key.displayString : nil;
+    if ([ds0 isEqualToString:@"空格"] || [ds0 isEqualToString:@"空 格"]) return 2;   // 九宫格的空格
     int it = [key respondsToSelector:@selector(interactionType)] ? [key interactionType] : -1;
     if (it == 15) return 2;
     if (it < 0) return KKIsFuncKey(kid, key, kp) ? 1 : 0;
@@ -2427,7 +2621,68 @@ static int KKKeyClass(NSString *kid, UIKBTree *key, UIKBTree *kp) {
 static BOOL KKLookActive(void) {
     if (!KKOn()) return NO;
     if (gSafeMode) return NO;
-    return gStyle26 || KKB(@"ColorsEnabled") || KKB(@"TextureKeys") || [KKP(@"Theme") integerValue] > 0;
+    return gStyle26 || gPicTheme || KKB(@"ColorsEnabled") || KKB(@"TextureKeys");
+}
+
+// 系统是不是要把这个回车画成蓝色（前往 / 搜索 / 发送 可用时）：看系统原本给的底色名字 / 颜色。
+// 同一份 traits 可能被处理多次：第二次看到的是我们自己的蓝色 UIKBColorGradient，也认得出来
+static BOOL KKNameBlue(NSString *n) {
+    if (![n isKindOfClass:NSString.class] || !n.length) return NO;
+    NSString *l = n.lowercaseString;
+    if ([l containsString:@"blue"]) return YES;
+    if ([l hasPrefix:@"rgb"]) {
+        NSString *in = [[l componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"rgba() "]] componentsJoinedByString:@""];
+        NSArray *pc = [in componentsSeparatedByString:@","];
+        if (pc.count >= 3) {
+            double r = [pc[0] doubleValue], g = [pc[1] doubleValue], b = [pc[2] doubleValue];
+            if (r <= 1 && g <= 1 && b <= 1 && ([pc[0] containsString:@"."] || [pc[2] containsString:@"."])) { r *= 255; g *= 255; b *= 255; }
+            return b > 180 && r < 90 && g < 190;
+        }
+    }
+    return NO;
+}
+static BOOL KKGradBlue(id g) {
+    if (!g) return NO;
+    @try {
+        if ([g respondsToSelector:@selector(flatColorName)] && KKNameBlue([g flatColorName])) return YES;
+        id cols = KKIvarObj(g, gIvColors);
+        if ([cols isKindOfClass:NSArray.class]) for (id c in cols) if (KKNameBlue(c)) return YES;
+        if (KKNameBlue(KKIvarObj(g, gIvName)) || KKNameBlue(KKIvarObj(g, gIvStart))) return YES;
+        Class cgc = objc_getClass("UIKBColorGradient");
+        id uc = (cgc && [g isKindOfClass:cgc]) ? KKIvarObj(g, gIvColor) : nil;   // _color 只在 UIKBColorGradient 上
+        if ([uc isKindOfClass:UIColor.class]) {
+            CGFloat r = 0, gg = 0, b = 0, a = 1;
+            if ([uc getRed:&r green:&gg blue:&b alpha:&a]) return b > 0.75 && r < 0.3 && gg < 0.7 && a > 0.5;
+        }
+    } @catch (NSException *e) {}
+    return NO;
+}
+static BOOL KKTraitsBlue(UIKBRenderTraits *t, BOOL light) {
+    if (KKGradBlue(t.backgroundGradient)) return YES;
+    if ([t respondsToSelector:@selector(layeredBackgroundGradient)] && KKGradBlue(t.layeredBackgroundGradient)) return YES;
+    // 浅色键盘上回车字是白色 = 系统画成了蓝键
+    if (light) {
+        NSString *tc = [t.symbolStyle.textColor isKindOfClass:NSString.class] ? t.symbolStyle.textColor.lowercaseString : @"";
+        if ([tc containsString:@"white"] || [tc hasPrefix:@"rgba(255,255,255"] || [tc hasPrefix:@"rgb(255,255,255"]) return YES;
+    }
+    return NO;
+}
+// iOS 26 圆角：改这份 traits 的几何圆角（普通按键；放大气泡 / 凹角 / 长按弹窗不改）
+static void KKRoundGeometry(UIKBRenderTraits *t, double r) {
+    @try {
+        UIKBRenderGeometry *geo = [t respondsToSelector:@selector(geometry)] ? [t geometry] : nil;
+        if (!geo || ![geo respondsToSelector:@selector(roundRectRadius)] || ![geo respondsToSelector:@selector(setRoundRectRadius:)]) return;
+        double cur = geo.roundRectRadius;
+        if (cur < 0.5 || cur >= r - 0.01) return;
+        if ([geo respondsToSelector:@selector(popupBias)] && geo.popupBias != 0) return;
+        if ([geo respondsToSelector:@selector(concaveCorner)] && geo.concaveCorner != 0) return;
+        if ([geo respondsToSelector:@selector(tallPopup)] && geo.tallPopup) return;
+        if ([geo respondsToSelector:@selector(frame)]) {
+            CGRect fr = geo.frame;
+            if (fr.size.width < 2 * r + 2 || fr.size.height < 2 * r + 2) return;
+        }
+        geo.roundRectRadius = r;
+    } @catch (NSException *e) {}
 }
 
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
@@ -2443,22 +2698,36 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         NSString *kid = KKKeyID(key);
         int cls = KKKeyClass(kid, key, kp);
         BOOL space = cls == 2;
-        // 主题 / 自定义配色里，中文键盘的空格按功能键配色；iOS 26 默认色里空格永远白色
+        // 自定义配色里，中文键盘的空格按功能键配色；iOS 26 默认色里空格永远同字母键
         BOOL func = cls == 1 || (space && KKIsFuncKey(@"space", key, kp));
-        NSDictionary *st = KKKeyStyle(light, func, space);
-        UIKBGradient *g = st[@"g"];
+        BOOL ret = [kid isEqualToString:@"return"];
+        BOOL blue = ret && (gStyle26 || gPicTheme) && KKTraitsBlue(t, light);
+        UIKBGradient *g = nil; NSString *fg = nil; BOOL pic = NO; NSString *tag = @"";
+        if (gPicTheme && !blue) {
+            // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
+            CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
+            UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
+            if (c) { g = KKKeyGradient(c); tag = KKRGBAString(c); pic = YES; }
+            // 字色：暗图白字、亮图深字（回车在亮图上保持系统字色，禁用时的灰字不受影响）
+            if (pic && (!ret || gPicDark)) fg = gPicDark ? @"rgba(255,255,255,1.000000)" : @"rgba(20,20,22,1.000000)";
+        } else {
+            NSDictionary *st = KKKeyStyle(light, func, space, blue);
+            g = st[@"g"]; fg = st[@"fg"];
+        }
         if (g) KKColorTraitsOne(t, g);
-        NSString *fg = st[@"fg"];
         if (fg) {
-            t.symbolStyle.textColor = fg; t.symbolStyle.textOpacity = 1;
+            t.symbolStyle.textColor = fg;
+            if (!ret) t.symbolStyle.textOpacity = 1;
             t.fallbackSymbolStyle.textColor = fg;
             for (UIKBTextStyle *ts in [t.secondarySymbolStyles copy] ?: @[]) ts.textColor = fg;
         }
+        // iOS 26：按键圆角 8.5pt（iOS 26 真机截图量得 ≈8.5pt）；「键盘圆角」开着时也用同样圆角
+        if (gStyle26 || gPicTheme || KKB(@"KeyRound")) KKRoundGeometry(t, 8.5);
         NSInteger sm = colors ? [KKP(@"ShadowMode") integerValue] : 0;
-        // iOS 26 风格：除非自定义了阴影，一律无阴影
-        if (gStyle26 && sm != 2) KKStripShadow(t);
-        // 阴影：0 跟随系统 1 关闭 2 自定义；质感按键默认加一点描边和阴影（选了主题时不改）
-        if (!st[@"theme"]) {
+        // iOS 26 风格 / 图片主题：除非自定义了阴影，一律无阴影
+        if ((gStyle26 || pic) && sm != 2) KKStripShadow(t);
+        // 阴影：0 跟随系统 1 关闭 2 自定义；质感按键默认加一点描边和阴影（图片主题时不改）
+        if (!pic) {
             double sw = colors ? KKD(@"StrokeW") : 0;
             if (texture && sw <= 0) sw = 0.5;
             if (sm != 0 || sw > 0 || texture) {
@@ -2490,7 +2759,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             NSString *hs = t.hashString ?: @"";
             NSRange r = [hs rangeOfString:@"|kk"];
             if (r.location != NSNotFound) hs = [hs substringToIndex:r.location];
-            t.hashString = [NSString stringWithFormat:@"%@|kk%@%d%d_%@", hs, LD, func, space, gLookSig];
+            t.hashString = [NSString stringWithFormat:@"%@|kk%@%d%d%d%@_%@%@", hs, LD, func, space, blue, tag, gLookSig, gPicTheme ? gPicGeo : @""];
         }
     } @catch (NSException *e) {}
     }
@@ -2500,7 +2769,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
 // 不带的话改了外观、换了版本还会拿到旧图（之前的系统灰键、带阴影的图）
 static NSString *KKSigSuffixed(NSString *k) {
     if (![k isKindOfClass:NSString.class] || !KKOn() || gSafeMode) return k;
-    NSString *suf = [@"_" stringByAppendingString:gLookSig];
+    NSString *suf = [NSString stringWithFormat:@"_%@%@", gLookSig, gPicTheme ? gPicGeo : @""];
     if ([k hasSuffix:suf]) return k;
     return [k stringByAppendingString:suf];
 }
@@ -2583,6 +2852,9 @@ static void KKRedrawKeyplanes(void) {
 }
 %end
 %hook UIKBColorGradient
+// 2.9.5：UIKBColorGradient 没有颜色名，系统把它当「非 RGB 渐变」→ 按键画在灰度位图里，冷灰功能键变成中性灰（用户截图 #B3B3B3 = #AEB3BD 的亮度）。
+// 它本来就是 UIColor（RGB）渐变：如实回答 YES，按键按 RGB 画
+- (BOOL)usesRGBColors { return YES; }
 - (CGGradientRef)CGGradient {
     if (gIvColor && !object_getIvar(self, gIvColor)) {
         if (KKGradientNameless(self)) return KKFallbackCGGradient();
@@ -2603,7 +2875,7 @@ static void KKRedrawKeyplanes(void) {
 - (double)keyCornerRadius {
     double r = %orig;
     if (gSafeMode) return r;
-    if (gStyle26) return MAX(r, 9.5);   // iOS 26：更圆的按键
+    if (gStyle26 || gPicTheme) return MAX(r, 8.5);   // iOS 26：更圆的按键（8.5pt）
     if (KKOn() && KKB(@"KeyRound")) return MAX(r, 8.5);
     return r;
 }
@@ -2687,7 +2959,7 @@ static UIView *KKHostOf(UIView *v) {
 static void KKLayoutBackdrop(UIView *bdv) {
     UIView *panel = objc_getAssociatedObject(bdv, kKKPanelKey);
     BOOL ext = KKExtKB();   // 第三方键盘：不画面板，系统背景原样
-    BOOL glass = KKOn() && !ext && (KKB(@"Glass") || gStyle26);
+    BOOL glass = KKOn() && !ext && (KKB(@"Glass") || gStyle26 || gPicTheme);
     BOOL dark = bdv.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     UIColor *bg = (KKOn() && !ext && KKB(@"ColorsEnabled")) ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
     if (!glass && !bg) {
@@ -2798,6 +3070,17 @@ static void KKLayoutBackdrop(UIView *bdv) {
     if (host && hc && host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
     ev.frame = panel.bounds; tint.frame = panel.bounds;
     KKStyleGlassTint(tint, bdv.traitCollection);
+    // 图片主题：量出图片铺的区域（候选栏顶 → 屏幕底）和按键区域，面板铺上对应那部分图
+    if (gPicTheme && bdv.window) {
+        CGRect pw = [panel convertRect:panel.bounds toView:nil];
+        CGFloat top = pw.origin.y;
+        if (avOK && joined) top = MIN(top, avf.origin.y);
+        CGRect U = CGRectMake(pw.origin.x, top, pw.size.width, MAX(CGRectGetMaxY(pw) - 40 - top, 1));
+        CGRect oldU = gPicU;
+        KKPicSetGeometry(U, mine);
+        if (!CGRectEqualToRect(oldU, U)) [gAV setNeedsLayout];
+    }
+    KKPicApply(panel);
 }
 
 %hook UIKBInputBackdropView

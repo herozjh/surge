@@ -58,7 +58,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>iOS 26 风格（默认开）：全宽键盘、顶部大圆角，浅灰底 + 白色字符键 + 灰色功能键，无按键阴影；选了主题或自定义配色时按键颜色以它们为准。玻璃质感：键盘与候选栏合成一块半透明面板。顶部圆角：不用 iOS 26 风格时单独给键盘顶部加圆角。键盘圆角：按键使用更圆的外形。玻璃菜单：动作菜单用毛玻璃浮层。质感按键：按键带描边和阴影。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
+			<string>iOS 26 风格（默认开）：按 iOS 26 真机键盘——全宽、顶部 32pt 大圆角、浅灰毛玻璃底，所有按键（含功能键、空格）白色、圆角 8.5pt，回车可用时为蓝色，无按键阴影。功能键颜色：可改回旧的灰色功能键。毛玻璃底：键盘底透出后面的内容（降低透明度 / 安全模式时自动不透明）。主题：6 款图片主题或自定义背景图，按键变成玻璃质感；背景图不透明度 / 模糊对图片主题都有效。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
 			<key>label</key>
 			<string>外观</string>
 		</dict>
@@ -77,6 +77,50 @@
 			<string>keyboard.fill</string>
 			<key>label</key>
 			<string>iOS 26 风格</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>detail</key>
+			<string>KKListItemsController</string>
+			<key>key</key>
+			<string>FuncKeyColor</string>
+			<key>kkColor</key>
+			<string>8E8E93</string>
+			<key>kkSymbol</key>
+			<string>square.grid.3x2</string>
+			<key>label</key>
+			<string>功能键颜色</string>
+			<key>validTitles</key>
+			<array>
+				<string>与字母键相同（iOS 26）</string>
+				<string>灰色</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>Style26Blur</string>
+			<key>kkColor</key>
+			<string>32ADE6</string>
+			<key>kkSymbol</key>
+			<string>drop.fill</string>
+			<key>label</key>
+			<string>毛玻璃底</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -159,50 +203,18 @@
 			<string>质感按键</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>openThemes</string>
 			<key>cell</key>
-			<string>PSLinkListCell</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>detail</key>
-			<string>KKListItemsController</string>
-			<key>key</key>
-			<string>Theme</string>
+			<string>PSButtonCell</string>
 			<key>kkColor</key>
 			<string>FF375F</string>
+			<key>kkNav</key>
+			<true/>
 			<key>kkSymbol</key>
-			<string>paintpalette</string>
+			<string>photo.on.rectangle.angled</string>
 			<key>label</key>
 			<string>主题</string>
-			<key>validTitles</key>
-			<array>
-				<string>默认</string>
-				<string>薄荷</string>
-				<string>暮光</string>
-				<string>樱粉</string>
-				<string>海蓝</string>
-				<string>奶咖</string>
-				<string>墨黑</string>
-				<string>极光</string>
-				<string>晚霞</string>
-				<string>森林</string>
-				<string>樱雪</string>
-			</array>
-			<key>validValues</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
-				<integer>5</integer>
-				<integer>6</integer>
-				<integer>7</integer>
-				<integer>8</integer>
-				<integer>9</integer>
-				<integer>10</integer>
-			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -212,7 +224,7 @@
 			<key>kkSymbol</key>
 			<string>circle.lefthalf.filled</string>
 			<key>label</key>
-			<string>主题字符键浓度</string>
+			<string>背景图不透明度</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -222,11 +234,11 @@
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>key</key>
-			<string>ThemeCharAlpha</string>
+			<string>BgOpacity</string>
 			<key>max</key>
-			<integer>105</integer>
+			<integer>100</integer>
 			<key>min</key>
-			<integer>40</integer>
+			<integer>30</integer>
 			<key>showValue</key>
 			<true/>
 		</dict>
@@ -236,23 +248,23 @@
 			<key>kkColor</key>
 			<string>FF375F</string>
 			<key>kkSymbol</key>
-			<string>circle.righthalf.filled</string>
+			<string>aqi.medium</string>
 			<key>label</key>
-			<string>主题功能键浓度</string>
+			<string>背景图模糊</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
-			<integer>100</integer>
+			<integer>0</integer>
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>key</key>
-			<string>ThemeFuncAlpha</string>
+			<string>BgBlur</string>
 			<key>max</key>
-			<integer>105</integer>
+			<integer>30</integer>
 			<key>min</key>
-			<integer>40</integer>
+			<integer>0</integer>
 			<key>showValue</key>
 			<true/>
 		</dict>

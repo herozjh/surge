@@ -9,7 +9,7 @@ TWEAK_NAME = KeyKit
 KeyKit_FILES = Tweak.x
 KeyKit_CFLAGS = -fobjc-arc -I. -Wno-deprecated-declarations -Wno-unused-function -Wno-unused-variable -Wno-unguarded-availability-new
 KeyKit_LIBRARIES = roothide
-KeyKit_FRAMEWORKS = UIKit JavaScriptCore AudioToolbox
+KeyKit_FRAMEWORKS = UIKit JavaScriptCore AudioToolbox CoreImage
 
 SUBPROJECTS += Prefs
 include $(THEOS_MAKE_PATH)/tweak.mk
@@ -17,6 +17,7 @@ include $(THEOS_MAKE_PATH)/aggregate.mk
 
 internal-stage::
 	$(ECHO_NOTHING)mkdir -p $(THEOS_STAGING_DIR)/Library/KeyKit; chmod 0777 $(THEOS_STAGING_DIR)/Library/KeyKit$(ECHO_END)
+	$(ECHO_NOTHING)mkdir -p $(THEOS_STAGING_DIR)/Library/KeyKit/themes; cp Resources/themes/*.jpg $(THEOS_STAGING_DIR)/Library/KeyKit/themes/; chmod 0755 $(THEOS_STAGING_DIR)/Library/KeyKit/themes; chmod 0644 $(THEOS_STAGING_DIR)/Library/KeyKit/themes/*.jpg$(ECHO_END)
 
 # 设置页 plist 由 gen_root.py 生成：有 python3 就每次构建前重新生成（没有就用仓库里已提交的）
 before-all::

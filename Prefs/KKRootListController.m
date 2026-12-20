@@ -4,6 +4,8 @@
 #import <notify.h>
 #import <spawn.h>
 #import <roothide.h>
+#import <PhotosUI/PhotosUI.h>
+#import <sys/stat.h>
 #import "Shared/KKShared.h"
 
 @interface PSListController (KKPrivate)
@@ -376,6 +378,167 @@ static NSString *KKSwipeSummary(NSDictionary *m) {
 - (void)viewWillDisappear:(BOOL)a { [super viewWillDisappear:a]; KKSet(self.key, self.tv.text ?: @""); }
 @end
 
+#pragma mark - 主题（图片主题 + 自定义背景图）
+
+// 旧版纯色主题值（1~10）不再存在：一律改回默认
+static BOOL KKThemeValid(NSInteger v) {
+    if (v == 0 || v == 200) return YES;
+    for (NSArray *e in KKPicThemes()) if ([e[0] integerValue] == v) return YES;
+    return NO;
+}
+static void KKMigrateTheme(void) {
+    NSInteger th = [KKGet(@"Theme") integerValue];
+    if (!KKThemeValid(th)) KKSet(@"Theme", @0);
+}
+
+@interface KKThemePicker : UITableViewController <PHPickerViewControllerDelegate>
+@property (strong) NSMutableDictionary *thumbs;
+@end
+@implementation KKThemePicker
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"主题";
+    self.thumbs = [NSMutableDictionary dictionary];
+    self.tableView.rowHeight = 64;
+}
+- (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self.tableView reloadData]; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 + KKPicThemes().count : 2; }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 0 ? @"内置主题" : @"自定义背景图"; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    return s == 0 ? @"默认 = iOS 26 风格（浅灰底、白色按键，无背景图）。图片主题：图片铺满键盘和候选栏，按键变成玻璃质感，深色图片用白字。"
+                  : @"从相册选一张图作为键盘背景。可在上一页调「背景图不透明度」「背景图模糊」。";
+}
+// 缩略图：64x40 圆角
+static UIImage *KKThumb(UIImage *src) {
+    CGSize sz = CGSizeMake(64, 40);
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:sz] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, sz.width, sz.height) cornerRadius:7] addClip];
+        if (src) {
+            CGFloat s = MAX(sz.width / src.size.width, sz.height / src.size.height);
+            CGFloat w = src.size.width * s, h = src.size.height * s;
+            [src drawInRect:CGRectMake((sz.width - w) / 2, (sz.height - h) / 2, w, h)];
+        } else {
+            [[UIColor colorWithRed:0xDE / 255.0 green:0xDF / 255.0 blue:0xE4 / 255.0 alpha:1] setFill]; UIRectFill(CGRectMake(0, 0, sz.width, sz.height));
+        }
+        // 画一排小按键示意
+        BOOL dark = NO;
+        if (src) { // 粗判深浅
+            CGFloat r = 0, g = 0, b = 0, a = 1;
+            UIGraphicsImageRenderer *one = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1, 1)];
+            UIImage *px = [one imageWithActions:^(UIGraphicsImageRendererContext *cc) { [src drawInRect:CGRectMake(0, 0, 1, 1)]; }];
+            CGImageRef ci = px.CGImage; unsigned char d[4] = {0};
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGContextRef ctx = CGBitmapContextCreate(d, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast);
+            if (ctx && ci) { CGContextDrawImage(ctx, CGRectMake(0, 0, 1, 1), ci); r = d[0] / 255.0; g = d[1] / 255.0; b = d[2] / 255.0; }
+            if (ctx) CGContextRelease(ctx); CGColorSpaceRelease(cs); (void)a;
+            dark = (0.2126 * r + 0.7152 * g + 0.0722 * b) < 0.55;
+        }
+        UIColor *key = src ? [UIColor colorWithWhite:1 alpha:dark ? 0.28 : 0.65] : UIColor.whiteColor;
+        [key setFill];
+        for (int row = 0; row < 2; row++) for (int i = 0; i < 6; i++)
+            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(4 + i * 9.8, 9 + row * 13, 8, 10) cornerRadius:2.2] fill];
+    }];
+}
+- (UIImage *)thumbFor:(NSString *)path {
+    if (!path) return KKThumb(nil);
+    NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
+    NSString *k = [NSString stringWithFormat:@"%@|%@", path, attr.fileModificationDate];
+    UIImage *t = self.thumbs[k];
+    if (!t) {
+        UIImage *src = [UIImage imageWithContentsOfFile:path];
+        if (!src) return nil;
+        t = KKThumb(src);
+        self.thumbs[k] = t;
+    }
+    return t;
+}
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"t"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"t"];
+    NSInteger cur = [KKGet(@"Theme") integerValue];
+    if (!KKThemeValid(cur)) cur = 0;
+    c.accessoryType = UITableViewCellAccessoryNone;
+    c.detailTextLabel.text = nil;
+    c.textLabel.textColor = UIColor.labelColor;
+    if (ip.section == 0) {
+        if (ip.row == 0) {
+            c.textLabel.text = @"默认（iOS 26 风格）";
+            c.detailTextLabel.text = @"浅灰毛玻璃底 · 白色按键";
+            c.imageView.image = [self thumbFor:nil];
+            if (cur == 0) c.accessoryType = UITableViewCellAccessoryCheckmark;
+        } else {
+            NSArray *e = KKPicThemes()[ip.row - 1];
+            c.textLabel.text = e[1];
+            c.detailTextLabel.text = [e[3] boolValue] ? @"深色玻璃 · 白字" : @"浅色玻璃 · 深字";
+            c.imageView.image = [self thumbFor:jbroot([NSString stringWithFormat:@"%@/%@.jpg", KKTHEMEDIR, e[2]])];
+            if (cur == [e[0] integerValue]) c.accessoryType = UITableViewCellAccessoryCheckmark;
+        }
+    } else {
+        NSString *bg = jbroot(KKBGFILE);
+        BOOL has = [[NSFileManager defaultManager] fileExistsAtPath:bg];
+        if (ip.row == 0) {
+            c.textLabel.text = @"使用自定义背景图";
+            c.detailTextLabel.text = has ? @"已选好图片" : @"还没有图片，点这里从相册选";
+            c.imageView.image = has ? [self thumbFor:bg] : [UIImage systemImageNamed:@"photo"];
+            if (cur == 200) c.accessoryType = UITableViewCellAccessoryCheckmark;
+        } else {
+            c.textLabel.text = @"从相册选择图片…";
+            c.textLabel.textColor = KKAccent;
+            c.imageView.image = [UIImage systemImageNamed:@"photo.on.rectangle"];
+        }
+    }
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == 0) {
+        KKSet(@"Theme", ip.row == 0 ? @0 : KKPicThemes()[ip.row - 1][0]);
+        [tv reloadData];
+        return;
+    }
+    BOOL has = [[NSFileManager defaultManager] fileExistsAtPath:jbroot(KKBGFILE)];
+    if (ip.row == 0 && has) { KKSet(@"Theme", @200); [tv reloadData]; return; }
+    PHPickerConfiguration *cfg = [PHPickerConfiguration new];
+    cfg.filter = [PHPickerFilter imagesFilter];
+    cfg.selectionLimit = 1;
+    PHPickerViewController *pk = [[PHPickerViewController alloc] initWithConfiguration:cfg];
+    pk.delegate = self;
+    [self presentViewController:pk animated:YES completion:nil];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSItemProvider *ip = results.firstObject.itemProvider;
+    if (![ip canLoadObjectOfClass:UIImage.class]) return;
+    __weak typeof(self) ws = self;
+    [ip loadObjectOfClass:UIImage.class completionHandler:^(id<NSItemProviderReading> obj, NSError *err) {
+        UIImage *img = [(NSObject *)obj isKindOfClass:UIImage.class] ? (UIImage *)obj : nil;
+        if (!img) return;
+        // 缩到最宽 1179 像素、方向摆正，存成 JPEG（App 进程直接读 jbroot 下的文件）
+        CGFloat sc = MIN(1.0, 1179.0 / MAX(img.size.width * img.scale, 1));
+        CGSize sz = CGSizeMake(round(img.size.width * img.scale * sc), round(img.size.height * img.scale * sc));
+        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat]; fmt.scale = 1; fmt.opaque = YES;
+        UIImage *out = [[[UIGraphicsImageRenderer alloc] initWithSize:sz format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *c) { [img drawInRect:CGRectMake(0, 0, sz.width, sz.height)]; }];
+        NSData *jpg = UIImageJPEGRepresentation(out, 0.85);
+        NSString *path = jbroot(KKBGFILE);
+        BOOL ok = jpg && [jpg writeToFile:path atomically:YES];
+        if (ok) chmod(path.fileSystemRepresentation, 0644);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!ok) {
+                UIAlertController *a = [UIAlertController alertControllerWithTitle:@"保存失败" message:@"无法写入背景图文件。" preferredStyle:UIAlertControllerStyleAlert];
+                [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+                [ws presentViewController:a animated:YES completion:nil];
+                return;
+            }
+            CFPreferencesSetAppValue(CFSTR("BgStamp"), (__bridge CFPropertyListRef)@((long long)[NSDate date].timeIntervalSince1970), KKDOMAIN);
+            KKSet(@"Theme", @200);
+            [ws.thumbs removeAllObjects];
+            [ws.tableView reloadData];
+        });
+    }];
+}
+@end
+
 #pragma mark - 页面基类
 
 @interface KKPage : PSListController <UIColorPickerViewControllerDelegate, UIDocumentPickerDelegate, UITextFieldDelegate>
@@ -396,7 +559,7 @@ static NSString *KKSwipeSummary(NSDictionary *m) {
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
-    static dispatch_once_t once; dispatch_once(&once, ^{ KKCommit(); });   // 打开设置时补一次镜像，旧版本存的设置也同步到 App
+    static dispatch_once_t once; dispatch_once(&once, ^{ KKMigrateTheme(); KKCommit(); });   // 打开设置时补一次镜像，旧版本存的设置也同步到 App
     self.title = [self meta][@"title"] ?: @"KeyKit";
     [self table].tintColor = KKAccent;
     [self rebuildHeader];
@@ -548,6 +711,7 @@ static NSString *KKSwipeSummary(NSDictionary *m) {
 - (void)openSwipe { [self pushPage:NSClassFromString(@"KKSwipePage")]; }
 - (void)openDock { [self pushPage:NSClassFromString(@"KKDockPage")]; }
 - (void)openColors { [self pushPage:NSClassFromString(@"KKColorsPage")]; }
+- (void)openThemes { [self push:[KKThemePicker new] title:@"主题"]; }
 - (void)openTranslate { [self pushPage:NSClassFromString(@"KKTranslatePage")]; }
 - (void)openLayout { [self pushPage:NSClassFromString(@"KKLayoutPage")]; }
 - (void)openKeyboardOpts { [self pushPage:NSClassFromString(@"KKKeyboardOptsPage")]; }

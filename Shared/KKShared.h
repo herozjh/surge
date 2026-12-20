@@ -10,6 +10,8 @@
 #define KKDOMAIN CFSTR("com.hark.keykit")
 #define KKNOTIFY "com.hark.keykit/prefs"
 #define KKMIRROR @"/Library/KeyKit/prefs.plist"   // jbroot 下的镜像，沙盒 App 读它（0644，不含密钥）
+#define KKTHEMEDIR @"/Library/KeyKit/themes"   // jbroot 下：内置图片主题
+#define KKBGFILE @"/Library/KeyKit/bg.jpg"        // jbroot 下：自定义背景图（设置页写，App 读）
 #define KKSECRETS @"/Library/KeyKit/secrets.plist" // AIKey / Script 单独存（0600），只在用到时读
 
 // 不进公共镜像的键
@@ -173,6 +175,11 @@ static inline NSString *KKDirTitle(NSString *d) {
     return @{@"up": @"上滑", @"down": @"下滑", @"left": @"左滑", @"right": @"右滑", @"long": @"长按"}[d] ?: d;
 }
 
+// 图片主题：@[值, 名称, 文件名(themes/*.jpg), 深色图(白字)]；200 = 自定义背景图（深浅按图片亮度判断）
+static inline NSArray *KKPicThemes(void) {
+    return @[@[@101, @"星空", @"stars", @YES], @[@102, @"樱花", @"sakura", @NO], @[@103, @"海浪", @"waves", @NO],
+             @[@104, @"极光", @"aurora", @YES], @[@105, @"森林", @"forest", @YES], @[@106, @"晚霞", @"sunset", @NO]];
+}
 static inline NSDictionary *KKDefaults(void) {
     static NSDictionary *d;
     static dispatch_once_t once;
@@ -190,9 +197,12 @@ static inline NSDictionary *KKDefaults(void) {
             @"GlassMenu": @YES,
             @"TextureKeys": @NO,
             @"ColorsEnabled": @NO,
-            @"Theme": @0,
-            @"ThemeCharAlpha": @100,
-            @"ThemeFuncAlpha": @100,
+            @"Theme": @0,                  // 0 默认（iOS 26 风格无图）101~106 图片主题 200 自定义背景图；旧版纯色主题 1~10 一律当 0
+            @"FuncKeyColor": @0,           // 功能键颜色 0 与字母键相同（iOS 26） 1 灰色（旧样式）
+            @"Style26Blur": @YES,          // iOS 26 风格：键盘底用毛玻璃（降低透明度 / 安全模式时自动不透明）
+            @"BgOpacity": @100,            // 背景图不透明度（%）
+            @"BgBlur": @0,                 // 背景图模糊（pt）
+            @"BgStamp": @0,                // 自定义背景图更新时间（换图后让键盘重画）
             @"ShadowMode": @0,
             @"ShadowH": @0.5,
             @"StrokeW": @0,
@@ -209,7 +219,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"ToolbarInWeb": @NO,
             @"HideWebBar": @YES,
             @"CandAutoHide": @YES,
-            @"Style26": @YES,              // iOS 26 风格：全宽、顶部大圆角、浅灰底白键灰功能键、无阴影（默认开）
+            @"Style26": @YES,              // iOS 26 风格：全宽、顶部大圆角、浅灰底白键（功能键同色）、蓝色回车、无阴影（默认开）
             @"GlassTopRound": @NO,         // 玻璃键盘顶部圆角（非 iOS 26 风格时）
             @"CandFont": @1,               // 候选词字体 0 系统 1 苹方中粗 2 苹方细 3 宋体 4 苹方粗
             @"CandSize": @0,               // 0 = 系统默认大小

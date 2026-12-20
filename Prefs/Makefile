@@ -5,7 +5,7 @@ include $(THEOS)/makefiles/common.mk
 
 BUNDLE_NAME = KeyKitPrefs
 KeyKitPrefs_FILES = KKRootListController.m
-KeyKitPrefs_FRAMEWORKS = UIKit
+KeyKitPrefs_FRAMEWORKS = UIKit PhotosUI
 KeyKitPrefs_CFLAGS = -fobjc-arc -Ivendor/include -I.. -Wno-deprecated-declarations
 KeyKitPrefs_LIBRARIES = roothide
 KeyKitPrefs_LDFLAGS = -undefined dynamic_lookup
