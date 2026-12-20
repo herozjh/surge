@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.47"
+#define KKVERSION @"2.9.48"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1810,6 +1810,7 @@ static const void *kKKEmbedKey = &kKKEmbedKey;
 
 // 改过的系统视图：记下原值，关掉外观时还原
 static const void *kKKOrigRadius = &kKKOrigRadius;   // @[cornerRadius, clipsToBounds]
+static __weak UIView *gHostFill;   // 2.9.48：宿主底层垫色
 static const void *kKKOrigBg = &kKKOrigBg;           // 原 backgroundColor（nil 记为 NSNull）
 static NSHashTable *gTouchedViews;
 static void KKSaveRadius(UIView *v) {
@@ -1831,6 +1832,7 @@ static void KKRestoreRadius(UIView *v) {
     objc_setAssociatedObject(v, kKKOrigRadius, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 static void KKRestoreSystemViews(void) {
+    gHostFill.hidden = YES;
     if (!gTouchedViews.count) return;
     for (UIView *v in gTouchedViews.allObjects) {
         KKRestoreRadius(v);
@@ -3811,6 +3813,8 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 UIView *v = q[i++];
                 if (v.hidden || v.alpha < 0.05 || [v isDescendantOfView:bdv]) continue;
                 { static Class tav2; if (!tav2) tav2 = objc_getClass("TUISystemInputAssistantView"); if (tav2 && [v isKindOfClass:tav2]) continue; }   // 2.9.46：系统候选栏不是 App 的附件栏
+                // 2.9.48：信息等 App 的输入栏画在 App 自己的窗口里，键盘窗口里只是个透明占位：不算附件栏
+                { static Class rph; if (!rph) rph = objc_getClass("_UIRemoteKeyboardPlaceholderView"); if (rph && [v isKindOfClass:rph]) continue; }
                 if (![bdv isDescendantOfView:v]) {
                     CGRect f = [v convertRect:v.bounds toView:nil];
                     if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; st.accTop = f.origin.y; accV = v; break; }
@@ -3929,19 +3933,24 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 2.9.19：透明会露出系统后面的黑底（圆角外两块黑），还是铺 App 后面的颜色；弹出动画期间不铺（2.9.16）
     UIColor *hc = round ? st.hostColor : KKSquareHostColor();
     // 2.9.16：键盘弹出动画期间宿主不铺底色——宿主在终点位置不动、内容从下面滑上来，铺了底色就会先冒出一块（圆角）白底
-    if (gKBAnimating && round && !inAssist && host) {
+    // 2.9.48：不再给整个宿主上色（宿主顶上可能是信息输入栏的透明占位，上色就把 App 画的输入栏盖掉了），
+    // 改成宿主最底层垫一块色，只从面板顶（含候选栏）往下
+    if (host && !inAssist) {
         id ob = objc_getAssociatedObject(host, kKKOrigBg);
-        if (ob) host.backgroundColor = [ob isKindOfClass:UIColor.class] ? ob : nil;
-    } else if (!inAssist && host && hc) {
-        // 2.9.41：宿主比键盘整体高出一截（从讯飞等第三方键盘切回来时宿主还留着它的高度）时不铺：否则键盘上方多出一条有色的空带
-        CGRect hw = [host convertRect:host.bounds toView:nil];
-        CGFloat topEdge = mine.origin.y - up;
-        if (!CGRectIsEmpty(gKBFrame)) topEdge = MIN(topEdge, gKBFrame.origin.y);
-        if (st.accTop < topEdge) topEdge = st.accTop;
-        if (hw.origin.y < topEdge - 12) {
-            id ob = objc_getAssociatedObject(host, kKKOrigBg);
-            if (ob) host.backgroundColor = [ob isKindOfClass:UIColor.class] ? ob : nil;
-        } else if (host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
+        if (ob) { host.backgroundColor = [ob isKindOfClass:UIColor.class] ? ob : nil; objc_setAssociatedObject(host, kKKOrigBg, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        static const void *kFill = &kFill;
+        UIView *fill = objc_getAssociatedObject(host, kFill);
+        BOOL want = hc && !(gKBAnimating && round);
+        if (want) {
+            if (!fill) { fill = [UIView new]; fill.userInteractionEnabled = NO; objc_setAssociatedObject(host, kFill, fill, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            gHostFill = fill;
+            if (fill.superview != host || host.subviews.firstObject != fill) [host insertSubview:fill atIndex:0];
+            CGFloat y0 = [host convertPoint:CGPointMake(0, mine.origin.y - up) fromView:nil].y;
+            CGRect ff = CGRectMake(0, MAX(0, y0), host.bounds.size.width, MAX(0, host.bounds.size.height - MAX(0, y0)));
+            if (!CGRectEqualToRect(fill.frame, ff)) fill.frame = ff;
+            if (fill.backgroundColor != hc) fill.backgroundColor = hc;
+            fill.hidden = NO;
+        } else if (fill) fill.hidden = YES;
     }
     ev.frame = panel.bounds; tint.frame = panel.bounds;
     KKStyleGlassTint(tint, bdv.traitCollection);
@@ -4029,7 +4038,8 @@ static void KKStartIdleTimer(void) {
 static void KKDiagDump(NSString *bid) {
     // 2.9.9 诊断：在 设置 / SpringBoard 里弹键盘 2 秒后，把配色相关状态写到 /Library/KeyKit/diag.txt（jbroot 下，用 Filza 看）
     BOOL sms = [bid isEqualToString:@"com.apple.MobileSMS"];   // 2.9.47：信息里也写（沙盒写不了文件，放剪贴板）
-    if (gUnsandboxed || sms) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    (void)sms;   // 2.9.48：信息里不再写剪贴板
+    if (gUnsandboxed) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             Class r = objc_getClass("UIKBRenderer");
             NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@  %@  %@\n", KKVERSION, bid, [NSDate date]];
