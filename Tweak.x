@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.15"
+#define KKVERSION @"2.9.16"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1067,8 +1067,9 @@ static NSString *gPicKey;
 static CGSize gPicSize;
 static uint8_t gPicGrid[32 * 24 * 4];   // 32x24 平均色网格，给按键取色
 static BOOL gPicGridOK;
-static __weak UIView *gPicPanel;
-static __weak UIView *gMaskView;   // 2.9.14：切了顶部圆角遮罩的那个视图   // 2.9.13：铺图片的键盘面板（图片区域扩了要让它重排）
+static BOOL gKBAnimating;          // 2.9.16：键盘正在弹出（WillShow → DidShow）
+static __weak UIView *gPicPanel;   // 2.9.13：铺图片的键盘面板（图片区域扩了要让它重排）
+static __weak UIView *gMaskView;   // 2.9.14：切了顶部圆角遮罩的那个视图
 static CGRect gPicU, gPicKB;         // 窗口坐标：图片铺满的区域（候选栏顶到屏幕底）/ 键盘面板（按键）区域
 static NSString *gPicGeo = @"";
 static void KKRedrawKeyplanes(void);
@@ -3447,7 +3448,10 @@ static void KKLayoutBackdrop(UIView *bdv) {
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
         return;
     }
-    BOOL ext = KKExtKB();   // 第三方键盘：不画面板，系统背景原样
+    // 2.9.16：切到第三方键盘的那一刻缓存（0.25s）还没更新，会先按系统键盘画一下白色圆角面板 / 宿主底色再撤掉（弹出时闪一块白底）。
+    // 这里每次现查，顺便刷新缓存
+    BOOL ext = KKExtKBNow();
+    gExtKB = ext; gExtKBAt = CFAbsoluteTimeGetCurrent();
     BOOL glass = KKOn() && !ext && (KKB(@"Glass") || gStyle26 || gPicTheme);
     BOOL dark = bdv.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     UIColor *bg = (KKOn() && !ext && KKB(@"ColorsEnabled")) ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
@@ -3455,6 +3459,9 @@ static void KKLayoutBackdrop(UIView *bdv) {
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
         objc_setAssociatedObject(bdv, kKKBDStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         KKRestoreSystemViews();   // 关掉外观：改过的圆角、宿主底色都还原
+        UIView *mv = gMaskView;   // 2.9.16：顶部圆角遮罩也撤掉
+        if (mv && [[mv.layer.mask valueForKey:@"kkMask"] boolValue]) mv.layer.mask = nil;
+        gMaskView = nil;
         return;
     }
     bdv.clipsToBounds = NO;
@@ -3590,7 +3597,11 @@ static void KKLayoutBackdrop(UIView *bdv) {
         }
     }
     UIColor *hc = round ? st.hostColor : KKSquareHostColor();
-    if (!inAssist && host && hc && host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
+    // 2.9.16：键盘弹出动画期间宿主不铺底色——宿主在终点位置不动、内容从下面滑上来，铺了底色就会先冒出一块（圆角）白底
+    if (gKBAnimating && round && !inAssist && host) {
+        id ob = objc_getAssociatedObject(host, kKKOrigBg);
+        if (ob) host.backgroundColor = [ob isKindOfClass:UIColor.class] ? ob : nil;
+    } else if (!inAssist && host && hc && host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
     ev.frame = panel.bounds; tint.frame = panel.bounds;
     KKStyleGlassTint(tint, bdv.traitCollection);
     // 图片主题：量出图片铺的区域（候选栏顶 → 屏幕底）和按键区域，面板铺上对应那部分图
@@ -3761,6 +3772,14 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
         [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             KKReloadIfStale();
+            gKBAnimating = YES;
+            for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
+            // 兜底：DidShow 没来也在 0.6s 后恢复
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (!gKBAnimating) return;
+                gKBAnimating = NO;
+                for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+            });
             // 每个 App 每个版本 + 外观只清一次键盘图片缓存（升级后不再显示旧版本画的键）
             if (!gSB) {
                 NSString *mark = [NSString stringWithFormat:@"%@_%@", KKVERSION, gLookSig];
@@ -3783,7 +3802,11 @@ static void KKKeyboardDidShow(NSString *bid) {
             [gAV setNeedsLayout];
             KKNoteToolbarShowing();
         }];
-        [nc addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKKeyboardDidShow(bid); }];
+        [nc addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            gKBAnimating = NO;
+            for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+            KKKeyboardDidShow(bid);
+        }];
         [nc addObserverForName:UIKeyboardWillHideNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             [gIdleTimer invalidate]; gIdleTimer = nil;
             KKStopHold();
