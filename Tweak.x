@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.34"
+#define KKVERSION @"2.9.35"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2734,7 +2734,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     NSInteger per = MIN(MAX([KKP(@"DockPerPage") integerValue], 1), 8);
     BOOL paging = KKB(@"DockPaging");
     // 2.9.6：iOS 26 风格 / 图片主题且不是文字底栏时，底栏和工具栏一样：每个图标一个按键色圆角块，均分排开（地球 / 麦克风也垫同样的块）
-    BOOL pillStyle = (gStyle26 || (gPicTheme && !KKExtKB())) && !text;   // 2.9.9：第三方键盘下不画图片，底栏也不用图片主题的玻璃块
+    BOOL pillStyle = NO;   // 2.9.35：用户要底栏图标不要底块：一律和系统地球 / 麦克风一样只画图标
     if (!box || box.gen != gPrefsGen || box.pillStyle != pillStyle) {
         [box.globeBG removeFromSuperview]; [box.micBG removeFromSuperview];
         [box removeFromSuperview];
@@ -3446,6 +3446,30 @@ static UIColor *KKSquareHostColor(void) {
     return c;
 }
 // 取键盘左上角正后方 App 画面的颜色（只看视图的背景色，不截图）
+// 2.9.35：取某个视图在某点真实画出来的颜色
+static UIColor *KKPixelOf(UIView *view, CGPoint lp) {
+    if (!view) return nil;
+    @try {
+        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+        fmt.scale = 1; fmt.opaque = YES;
+        UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1, 1) format:fmt];
+        __block BOOL drew = NO;
+        UIImage *img = [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            CGContextTranslateCTM(ctx.CGContext, -lp.x, -lp.y);
+            drew = [view drawViewHierarchyInRect:view.bounds afterScreenUpdates:NO];
+        }];
+        if (!drew || !img.CGImage) return nil;
+        unsigned char px[4] = {0};
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaNoneSkipLast);
+        CGColorSpaceRelease(cs);
+        if (!c) return nil;
+        CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), img.CGImage);
+        CGContextRelease(c);
+        return [UIColor colorWithRed:px[0] / 255.0 green:px[1] / 255.0 blue:px[2] / 255.0 alpha:1];
+    } @catch (NSException *e) {}
+    return nil;
+}
 static UIColor *KKSampleBehind(CGPoint screenPt, UITraitCollection *tc) {
     UIWindow *app = nil;
     for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
@@ -3639,6 +3663,12 @@ static void KKAlignToTopRow(KKToolbar *tb) {
             { NSMutableArray *q = [ls.subviews mutableCopy]; NSUInteger qi = 0; Class kc = objc_getClass("UIKBKeyplaneView");
               while (qi < q.count && qi < 60) { UIView *x = q[qi++]; if (kc && [x isKindOfClass:kc] && !x.hidden) { kpv = x; break; } [q addObjectsFromArray:x.subviews]; } }
             UIView *src = kpv ?: ls;
+            if (row.count < 8) {
+                // 2.9.35：九宫格不跟自己的 5 个键对齐，按全键盘的 10 列排（键盘面左右各留 4pt，十等分，每格缩 3.5pt）
+                CGFloat W = ls.bounds.size.width, pitch = (W - 8) / 10;
+                for (NSUInteger c = 0; c < 10; c++) { CGRect r = [ls convertRect:CGRectMake(4 + c * pitch, 0, pitch, 10) toView:tb]; r = CGRectInset(r, 3.5, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
+                row = [NSMutableArray array];
+            }
             for (NSValue *v in row) { CGRect r = [src convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, gKeyVisInsetX, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
         }
     } @catch (NSException *e) {}
@@ -3758,8 +3788,9 @@ static void KKLayoutBackdrop(UIView *bdv) {
         // 候选栏贴在面板上方（或和面板上沿重叠）：面板顶部直角接上，圆角交给候选栏
         if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 3 && avf.origin.y < mine.origin.y - 3) appAcc = YES;
         // 在键盘窗口里找：有没有别的条（App 的附件栏）正好贴在键盘顶上
+        UIView *accV = nil;
         if (host && bdv.window) {
-            CGFloat top = mine.origin.y;
+            CGFloat top = avOK ? MIN(avf.origin.y, mine.origin.y) : mine.origin.y;   // 2.9.35：面板铺到候选栏顶时按候选栏顶找
             NSMutableArray *q = [host.subviews mutableCopy];
             NSUInteger i = 0;
             while (i < q.count && i < 200) {
@@ -3767,7 +3798,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 if (v.hidden || v.alpha < 0.05 || [v isDescendantOfView:bdv]) continue;
                 if (![bdv isDescendantOfView:v]) {
                     CGRect f = [v convertRect:v.bounds toView:nil];
-                    if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; st.accTop = f.origin.y; break; }
+                    if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; st.accTop = f.origin.y; accV = v; break; }
                 }
                 [q addObjectsFromArray:v.subviews];   // 附件栏常包在一个大容器里，要往里找
             }
@@ -3782,7 +3813,9 @@ static void KKLayoutBackdrop(UIView *bdv) {
         st.hostColor = nil;
         if (round && bdv.window) {
             CGFloat kbTop = CGRectIsEmpty(gKBFrame) ? mine.origin.y : MIN(gKBFrame.origin.y, mine.origin.y);
-            st.hostColor = KKSampleBehind(CGPointMake(CGRectGetMinX(mine) + 6, kbTop + 6), bdv.traitCollection);
+            // 2.9.35：上面贴着 App 的附件栏（网页的「完成」栏等）：圆角后面用这条栏的颜色，不透出后面的网页（黑白来回变）
+            if (accV) st.hostColor = KKPixelOf(accV, CGPointMake(4, MAX(0, accV.bounds.size.height - 3)));
+            if (!st.hostColor) st.hostColor = KKSampleBehind(CGPointMake(CGRectGetMinX(mine) + 6, kbTop + 6), bdv.traitCollection);
             if (!st.hostColor) st.hostColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:bdv.traitCollection];
         }
     }
