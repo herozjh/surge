@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.51"
+#define KKVERSION @"2.9.52"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3503,6 +3503,8 @@ static UIColor *KKPixelOf(UIView *view, CGPoint lp) {
         CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), img.CGImage);
         CGContextRelease(c);
         if (px[3] < 235) return nil;   // 半透明 / 没画出来：不用
+        // 2.9.52：App 不在前台（切 App 回来那一下）画出来的是黑 / 变暗的快照：不用
+        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return nil;
         return [UIColor colorWithRed:px[0] / 255.0 green:px[1] / 255.0 blue:px[2] / 255.0 alpha:1];
     } @catch (NSException *e) {}
     return nil;
@@ -4223,6 +4225,14 @@ static void KKKeyboardDidShow(NSString *bid) {
             [gAV setNeedsLayout];
             KKNoteToolbarShowing();
             KKDiagDump(bid);   // 2.9.47：切换输入法后也写一次诊断
+        }];
+        // 2.9.52：从别的 App 切回来：取色缓存作废，等画面恢复后重新取（不然圆角旁边一直是切回那一下取到的黑 / 暗色）
+        [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            for (NSNumber *dl in @[@0.05, @0.4]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dl.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                gPrefsGen++;
+                for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+                [gAV setNeedsLayout];
+            });
         }];
         [nc addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBAnimating = NO;
