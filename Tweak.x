@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.23"
+#define KKVERSION @"2.10.24"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2726,6 +2726,7 @@ static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
     for (UIView *v in layer.subviews.copy) [v removeFromSuperview];
     NSArray *keys = [kp respondsToSelector:@selector(keys)] ? kp.keys : nil;
     UIColor *tint = [UIColor.secondaryLabelColor colorWithAlphaComponent:0.8];
+    if (gPicTheme && !KKExtKB()) { UIColor *pf = KKPicCharFg(); if (pf) tint = [pf colorWithAlphaComponent:0.75]; }   // 2.10.24：画面主题角标跟键字色（IMG_3478 深色主题上看不见）
     for (UIKBTree *key in keys) {
         NSDictionary *m = KKMapForKey(KKKeyID(key));
         NSString *aid = m[@"up"] ?: m[@"down"] ?: m[@"left"] ?: m[@"right"];
@@ -3629,6 +3630,9 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
     }
     // 细白边
     // 2.10.23：玻璃边——外圈白亮边 1.5pt（上沿最亮）+ 下沿内侧淡暗边，像折射
+    // 2.10.24：r 比键的可见形状大（IMG_3478 边被裁掉），按当前裁剪区（键形状）的外框画边
+    CGRect cb = CGRectIntersection(r, CGContextGetClipBoundingBox(cx));
+    if (!CGRectIsNull(cb) && cb.size.width > 4 && cb.size.height > 4) r = cb;
     CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(r, 0.75, 0.75), 8, 8, NULL);
     CGContextSaveGState(cx);
     CGContextAddPath(cx, path);
