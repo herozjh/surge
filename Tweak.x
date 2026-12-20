@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.44"
+#define KKVERSION @"2.9.45"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2233,9 +2233,14 @@ static void KKUpdateIdle(void) {
         // 2.9.17：恢复压低（2.9.15 不压后九宫格工具栏上方空出一大块）。九宫格「按键整片没了」实际是候选视图里的背景被铺了面板，见 KKInCandidateBackdrop
         gSharedOrigH = h;
         // 2.9.36：高度固定为 max(系统高度, 工具栏一行)：打字 / 不打字都一样高，切换时键盘不跳；九宫格组字两行时系统本来更高，照用
+        // 2.9.45：再和各输入模式见过的最大系统高度取大（记在本 App 里）：九宫格的候选栏比英文高，统一按最高的来，几种模式键盘一样高
         if (KKEmbedWanted() && !gLastExpanded) {
             CGFloat t = KKSharedTargetH();
-            if (t >= 30) return MAX(h, t);
+            static CGFloat maxH = -1;
+            NSString *mk = [NSString stringWithFormat:@"com.hark.keykit.assistmax.%.0f", UIScreen.mainScreen.bounds.size.width];
+            if (maxH < 0) maxH = [[NSUserDefaults standardUserDefaults] doubleForKey:mk];
+            if (h > maxH + 0.5 && h < 120 && !KKComposing()) { maxH = h; [[NSUserDefaults standardUserDefaults] setDouble:h forKey:mk]; }
+            if (t >= 30) return MAX(MAX(h, t), maxH);
         }
         return h;
     }
