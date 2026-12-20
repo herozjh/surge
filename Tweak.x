@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.85"
+#define KKVERSION @"2.9.86"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4486,6 +4486,11 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         [nc addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+            // 2.9.86：第三方键盘被保持高度撑高的那一刻就重排（不等轮询）
+            if (KKExtKBNow() && gExtExtra > 0.5 && gExtHoldH > 0 && gKBFrame.size.height > gExtHoldH + 1.5) {
+                gExtExtra = 0; gExtHoldH = 0; KKTL(@"撑高即重排");
+                dispatch_async(dispatch_get_main_queue(), ^{ [KKInputResponder() reloadInputViews]; });
+            }
             if (!KKExtKBNow() && gKBFrame.size.height > 200 && CGRectGetMaxY(gKBFrame) <= UIScreen.mainScreen.bounds.size.height + 1 && gKBFrame.origin.y < UIScreen.mainScreen.bounds.size.height - 1) gSysKBH = gKBFrame.size.height;
             KKTL([NSString stringWithFormat:@"KB变 %@ ext%d av%@ star%@", NSStringFromCGRect(gKBFrame), KKExtKBNow(), gAV ? NSStringFromCGRect(gAV.frame) : @"-", gStar ? NSStringFromCGRect(gStar.frame) : @"-"]);
             dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout]; });
