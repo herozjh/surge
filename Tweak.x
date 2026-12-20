@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.90"
+#define KKVERSION @"2.9.91"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3619,6 +3619,23 @@ static long long KKRGBFormat(void) {
         return gRGBFmt;
     }
 }
+// 2.9.91：用户截图（IMG_3434，默认主题+樱花）：功能键 #E8BCC6 画成灰、字色画成黑 = 按键位图仍是灰度格式（推断）。
+// 颜色探测钩子里给渲染器打标记「有我们的彩色」，系统建位图前（ensureContext）若格式还是灰度，就把渲染器自己的
+// _contentColorFormat 改成探测出的 RGB 值：位图由系统按这个格式建、读写也按这个格式，前后一致（2.9.9 崩是只换了位图没换格式）
+static const void *kKKHasColorKey = &kKKHasColorKey;
+static void KKMarkColor(id r) { if (r) objc_setAssociatedObject(r, kKKHasColorKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+static void KKUpgradeFormat(id r) {
+    if (!r || !objc_getAssociatedObject(r, kKKHasColorKey)) return;
+    long long rgb = KKRGBFormat();
+    if (rgb < 0 || gMonoFmt < 0) return;
+    static Ivar iv; static dispatch_once_t o;
+    dispatch_once(&o, ^{ Class c = objc_getClass("UIKBRenderer"); if (c) iv = class_getInstanceVariable(c, "_contentColorFormat"); });
+    if (!iv) return;
+    const char *enc = ivar_getTypeEncoding(iv);
+    if (!enc || (enc[0] != 'q' && enc[0] != 'l')) return;
+    long long *pv = (long long *)((uint8_t *)(__bridge void *)r + ivar_getOffset(iv));
+    if (*pv == gMonoFmt) *pv = rgb;
+}
 static BOOL KKRendererDetecting(id r) {
     SEL s = NSSelectorFromString(@"colorDetectMode");
     if (![r respondsToSelector:s]) return NO;
@@ -3671,6 +3688,7 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
         if (![c isKindOfClass:UIColor.class]) return;
         SEL add = NSSelectorFromString(@"_addDetectedColor:"), named = NSSelectorFromString(@"detectColorsForNamedColor:");
         gDiagDetect++;
+        KKMarkColor(self);
         if ([self respondsToSelector:add]) {
             CGColorRef cg = c.CGColor;
             ((void (*)(id, SEL, CGColorRef))objc_msgSend)(self, add, cg);
@@ -3679,11 +3697,16 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
         }
     } @catch (NSException *e) {}
 }
+- (void)ensureContext {
+    @try { if (KKFmtForceWanted()) KKUpgradeFormat(self); } @catch (NSException *e) {}
+    %orig;
+}
 // 2.9.88：字色（见 KKFGName）。颜色探测：报我们的颜色（位图按 RGB），不把 "KKFG|…" 交给系统解析
 - (void)detectColorsForNamedColor:(id)n {
     NSString *orig = nil;
     UIColor *c = KKFGParse(n, &orig);
     if (!c) { %orig; return; }
+    KKMarkColor(self);
     @try {
         SEL add = NSSelectorFromString(@"_addDetectedColor:");
         if ([self respondsToSelector:add]) ((void (*)(id, SEL, CGColorRef))objc_msgSend)(self, add, c.CGColor);
