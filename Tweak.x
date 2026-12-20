@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.56"
+#define KKVERSION @"2.9.57"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1732,7 +1732,7 @@ static const void *kKKToolbarKey = &kKKToolbarKey;
 static BOOL KKEmbedMode(void) { return YES; }
 static BOOL KKInKBMode(void) { return NO; }
 static BOOL KKToolbarWanted(UIResponder *r) {
-    if (!r || !KKOn() || !KKB(@"ToolbarEnabled") || gSB || KKExtKB()) return NO;
+    if (!r || !KKOn() || !KKB(@"ToolbarEnabled") || gSB || KKExtKBNow()) return NO;
     if ([r respondsToSelector:@selector(isSecureTextEntry)] && ((BOOL (*)(id, SEL))objc_msgSend)(r, @selector(isSecureTextEntry))) return NO;
     if (![r conformsToProtocol:@protocol(UITextInput)]) return NO;
     return YES;
@@ -1801,7 +1801,7 @@ static UIResponder *KKInputResponder(void) {
 }
 static BOOL gAppOwnBar;   // 2.9.9：当前输入框所在 App 自己在键盘上方挂了输入栏（信息、备忘录等）
 static BOOL KKEmbedWanted(void) {
-    if (!KKEmbedMode() || gToolbarHidden || KKExtKB()) return NO;
+    if (!KKEmbedMode() || gToolbarHidden || KKExtKBNow()) return NO;
     if (gAppOwnBar) return NO;   // 和设置页说明一致：App 自带输入栏的输入框不加顶栏
     return KKToolbarWanted(KKInputResponder());
 }
@@ -2237,7 +2237,7 @@ static void KKUpdateIdle(void) {
 %hook UISystemInputAssistantViewController
 - (double)preferredHeightForTraitCollection:(id)tc {
     double h = %orig;
-    if (KKExtKB()) return h;
+    if (KKExtKBNow()) return h;
     // 系统本来不显示候选栏的输入框（如 Safari 地址栏的英文键盘）：我们强制显示时给工具栏需要的高度
     if (h <= 0 && gForcedAssist && KKEmbedWanted()) return KKSharedMode() ? MAX(KKSharedTargetH(), 30) : KKEmbedH();
     if (h > 0 && KKSharedMode()) {
@@ -2269,7 +2269,7 @@ static void KKUpdateIdle(void) {
 - (BOOL)shouldBeShownForInputDelegate:(id)d inputViews:(id)views {
     BOOL r = %orig;
     gForcedAssist = NO;
-    if (r || gSB || gSafeMode || !KKOn() || KKExtKB() || !KKEmbedWanted()) return r;
+    if (r || gSB || gSafeMode || !KKOn() || KKExtKBNow() || !KKEmbedWanted()) return r;
     id kb = nil;
     @try { kb = [views respondsToSelector:@selector(keyboard)] ? ((id (*)(id, SEL))objc_msgSend)(views, @selector(keyboard)) : nil; } @catch (NSException *e) {}
     if (!kb) return r;   // 没有系统键盘（硬件键盘 / 自定义输入视图）不强制
