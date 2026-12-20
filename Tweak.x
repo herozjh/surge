@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.58"
+#define KKVERSION @"2.9.59"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3909,6 +3909,10 @@ static void KKLayoutBackdrop(UIView *bdv) {
     else panel.frame = CGRectMake(0, joined ? -1 : -lift, b.size.width, b.size.height + (joined ? 1 : lift) + 40);   // 铺满屏幕宽
     panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     panel.layer.cornerRadius = !round ? 0 : (up > 0 ? KKTopRadius() : (joined ? 0 : KKTopRadius()));   // 2.9.56：用户要回到按上方接栏决定（撤 2.9.54）
+    if (mainKB) {   // 2.9.59：冷启动直角排查
+        UIView *a3 = gAV;
+        gDiagBD = [NSString stringWithFormat:@"面板顶%.0f up%.0f avOK%d 接上%d 附件%d accTop%.0f 圆角%d ext%d tb%d gAV%@ win%d hid%d a%.2f %@ 键盘顶%.0f", mine.origin.y, up, avOK, joined, st.appAcc, st.accTop > 9999 ? -1 : st.accTop, round, ext, tbOn, a3 ? NSStringFromCGRect(a3.window ? [a3 convertRect:a3.bounds toView:nil] : a3.frame) : @"nil", a3.window != nil, a3.hidden, a3.alpha, NSStringFromClass(bdv.window.class), gKBFrame.origin.y];
+    }
     if (!round && !inAssist) {
         // 直角：一路往上把祖先视图的圆角去掉（有的系统容器自带圆角，角上会漏出黑底）；原值记下，关掉时还原
         NSMutableString *rd = gDebug ? [NSMutableString string] : nil;
@@ -4066,8 +4070,8 @@ static void KKStartIdleTimer(void) {
 static void KKDiagDump(NSString *bid) {
     // 2.9.9 诊断：在 设置 / SpringBoard 里弹键盘 2 秒后，把配色相关状态写到 /Library/KeyKit/diag.txt（jbroot 下，用 Filza 看）
     BOOL sms = [bid isEqualToString:@"com.apple.MobileSMS"];   // 2.9.47：信息里也写（沙盒写不了文件，放剪贴板）
-    (void)sms;   // 2.9.48：信息里不再写剪贴板
-    if (gUnsandboxed) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    static BOOL smsOnce; BOOL smsDiag = sms && !smsOnce; if (smsDiag) smsOnce = YES;   // 2.9.59：信息里每次启动只在第一次弹键盘时写一次剪贴板
+    if (gUnsandboxed || smsDiag) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             Class r = objc_getClass("UIKBRenderer");
             NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@  %@  %@\n", KKVERSION, bid, [NSDate date]];
@@ -4115,6 +4119,7 @@ static void KKDiagDump(NSString *bid) {
                 id sh = [k0 respondsToSelector:@selector(shape)] ? [k0 performSelector:@selector(shape)] : nil;
                 [d appendFormat:@"\n键 %@ frame %@ padded %@ shape.frame %@ shape.padded %@ → cell %.1f vis %.1f insetX %.1f\n", k0.name, NSStringFromCGRect(k0.frame), NSStringFromCGRect(KKRectOf(k0, @selector(paddedFrame))), NSStringFromCGRect(KKRectOf(sh, @selector(frame))), NSStringFromCGRect(KKRectOf(sh, @selector(paddedFrame))), gKeyCellH, gKeyVisH, gKeyVisInsetX];
             } @catch (NSException *e) {}
+            [d appendFormat:@"\n面板: %@\n", gDiagBD];
             if (gUnsandboxed) [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
             else UIPasteboard.generalPasteboard.string = d;
         } @catch (NSException *e) {}
