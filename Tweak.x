@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.16"
+#define KKVERSION @"2.9.17"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2055,9 +2055,10 @@ static id KKIWC(void) {
 // 2.9.9：不再调 candidateBarWillChangeHeight:withDuration:——那是系统「展开候选」自己走的通道，
 // 九宫格组字时一推它，系统就进了候选展开态（按键整片藏掉、右上变成 ^ 收起箭头）。现在只让系统重新问一次高度
 static void KKNudgeHeight(CGFloat delta) {
-    (void)delta;
     @try {
         id iwc = KKIWC();
+        if ([iwc respondsToSelector:@selector(candidateBarWillChangeHeight:withDuration:)])
+            ((void (*)(id, SEL, double, double))objc_msgSend)(iwc, @selector(candidateBarWillChangeHeight:withDuration:), delta, 0.18);
         if ([iwc respondsToSelector:@selector(updateViewSizingConstraints)]) ((void (*)(id, SEL))objc_msgSend)(iwc, @selector(updateViewSizingConstraints));
         UIView *v = [iwc respondsToSelector:@selector(view)] ? [iwc view] : nil;
         [v setNeedsLayout]; [v layoutIfNeeded];
@@ -2081,7 +2082,7 @@ static void KKUpdateIdle(void) {
         if (composing != gLastComposing || expanded != gLastExpanded) [av setNeedsLayout];
         static BOOL heightComposing;
         {
-            if (NO && !gSharedShrinkBroken && composing != heightComposing) {   // 2.9.15：不压低高度了，也就不用再改回来
+            if (!gSharedShrinkBroken && composing != heightComposing) {
                 heightComposing = composing;
                 // 组字状态变了：让系统重新问一次候选栏高度（打字时恢复原高、打完再压低）
                 KKRefreshAssistHeight();
@@ -2092,7 +2093,7 @@ static void KKUpdateIdle(void) {
                     // 在打字但候选栏还是压低的高度：系统不配合，本进程放弃压低并还原
                     if (orig > 0 && a.bounds.size.height < orig - 2) {
                         gSharedShrinkBroken = YES;
-                        KKRefreshAssistHeight();   // 2.9.9：只重问高度（这时已不再压低），不冒充候选栏展开
+                        KKNudgeHeight(orig - a.bounds.size.height);   // 2.9.17：恢复 2.9.8 的兜底（用候选栏改高度的通道再推一次）
                     }
                 });
             }
@@ -2151,10 +2152,12 @@ static void KKUpdateIdle(void) {
     if (h <= 0 && gForcedAssist && KKEmbedWanted()) return KKSharedMode() ? MAX(KKSharedTargetH(), 30) : KKEmbedH();
     if (h > 0 && KKSharedMode()) {
         // 共用模式没在打字：候选栏压到工具栏需要的高度（去掉上下空白）；一打字就还原系统高度
-        // 2.9.15：不再压低候选栏高度。压低后一打字要让系统把高度改回来：2.9.8 用的「冒充候选展开」会让九宫格进展开态
-        // （按键整片没了），2.9.9 换成只重问高度又改不回来（九宫格拼音行 / 候选行被挤扁、展开后多行候选是空的）。
-        // 现在高度始终是系统原值，工具栏贴底放，上面多出来的几 pt 是同色底
+        // 2.9.17：恢复压低（2.9.15 不压后九宫格工具栏上方空出一大块）。九宫格「按键整片没了」实际是候选视图里的背景被铺了面板，见 KKInCandidateBackdrop
         gSharedOrigH = h;
+        if (!gSharedShrinkBroken && KKEmbedWanted() && !KKComposing() && !gLastExpanded) {
+            CGFloat t = KKSharedTargetH();
+            if (t >= 30 && h > t + 1) return t;
+        }
         return h;
     }
     if (h > 0 && !KKSharedMode() && KKEmbedWanted()) {
@@ -3441,8 +3444,19 @@ static BOOL KKInAssist(UIView *v) {
     }
     return NO;
 }
+// 2.9.17：九宫格组字时系统在键盘区域盖一层候选视图，它自己也有一个 UIKBInputBackdropView（平时透明）。
+// 以前给它也铺了不透明面板 → 按键整片被盖住、只剩候选行（就是「九宫格打字按键没了」）。候选视图里的背景一律不画
+static BOOL KKInCandidateBackdrop(UIView *v) {
+    int i = 0;
+    for (UIView *a = v.superview; a && i < 14; a = a.superview, i++) if ([NSStringFromClass(a.class) containsString:@"Candidate"]) return YES;
+    return NO;
+}
 static void KKLayoutBackdrop(UIView *bdv) {
     UIView *panel = objc_getAssociatedObject(bdv, kKKPanelKey);
+    if (KKInCandidateBackdrop(bdv)) {
+        if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
+        return;
+    }
     BOOL inAssist = KKInAssist(bdv);
     if (inAssist && (gStyle26 || gPicTheme)) {   // 候选栏有我们自己的底（KKAssistBackground），这里不再画
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
@@ -3596,7 +3610,8 @@ static void KKLayoutBackdrop(UIView *bdv) {
             mk.path = bp.CGPath;
         }
     }
-    UIColor *hc = round ? st.hostColor : KKSquareHostColor();
+    // 2.9.17：圆角时宿主不再铺 App 底色（弹出时会先冒一块），改成透明，圆角外面直接透出 App
+    UIColor *hc = round ? UIColor.clearColor : KKSquareHostColor();
     // 2.9.16：键盘弹出动画期间宿主不铺底色——宿主在终点位置不动、内容从下面滑上来，铺了底色就会先冒出一块（圆角）白底
     if (gKBAnimating && round && !inAssist && host) {
         id ob = objc_getAssociatedObject(host, kKKOrigBg);
