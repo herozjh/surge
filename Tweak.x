@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.10"
+#define KKVERSION @"2.10.11"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3904,10 +3904,24 @@ static long long KKFmtIvar(id r, const char *name) {
     uint8_t *base = (uint8_t *)(__bridge void *)r + ivar_getOffset(iv);
     return enc[0] == 'i' ? *(int *)base : *(long long *)base;
 }
+static void KKFDDraw(id r, NSString *what) {
+    @try {
+        CGContextRef cur = UIGraphicsGetCurrentContext();
+        KKFD([NSString stringWithFormat:@"draw %@ cur=%d fmt=%lld force=%lld marked=%d", what, KKCtxKind(cur), KKFmtIvar(r, "_contentColorFormat"), KKFmtIvar(r, "_forceColorFormat"), objc_getAssociatedObject(r, kKKHasColorKey) != nil]);
+    } @catch (NSException *e) {}
+}
 static void KKFDSchedule(void) {
     if (gFDScheduled || gSB) return; gFDScheduled = YES;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@ 诊断 %@\nPic=%ld PicDark=%d Colors=%d Force=%d RGBFmt=%lld MonoFmt=%lld\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, (long)gPicTheme, gPicDark, KKB(@"ColorsEnabled"), KKFmtForceWanted(), KKRGBFormat(), gMonoFmt];
+        @try {   // 各格式值实际建出的位图类型（1x1，同启动探测）
+            Class rc = objc_getClass("UIKBRenderer"); SEL ps = NSSelectorFromString(@"imageContextWithSize:scale:colorFormat:opaque:invert:");
+            if (rc && [rc respondsToSelector:ps]) for (long long v = 0; v <= 3; v++) {
+                CGContextRef c = ((CGContextRef (*)(id, SEL, CGSize, double, long long, BOOL, BOOL))objc_msgSend)(rc, ps, CGSizeMake(1, 1), 1, v, NO, NO);
+                [d appendFormat:@"fmt%lld kind=%d bpp=%zu ", v, KKCtxKind(c), c ? CGBitmapContextGetBitsPerPixel(c) : 0];
+            }
+            [d appendString:@"\n"];
+        } @catch (NSException *e) {}
         @synchronized (gFDLock) { for (NSString *k in [gFD.allKeys sortedArrayUsingSelector:@selector(compare:)]) [d appendFormat:@"%@=%@\n", k, gFD[k]]; }
         UIPasteboard.generalPasteboard.string = d;
         KKToast(@"KeyKit 诊断已复制，粘贴发给我");
@@ -3950,6 +3964,7 @@ static void KKFDSchedule(void) {
     } @catch (NSException *e) {}
 }
 - (void)_drawLinearGradient:(id)g inRect:(CGRect)r {
+    if (!KKRendererDetecting(self)) KKFDDraw(self, [NSString stringWithFormat:@"grad%@", [g isKindOfClass:objc_getClass("UIKBColorGradient")] ? @"C" : @"S"]);
     UIColor *ac = g ? objc_getAssociatedObject(g, kKKAccentKey) : nil;
     CGContextRef ctx = ac ? UIGraphicsGetCurrentContext() : NULL;
     if (!ctx) { SEL s = NSSelectorFromString(@"context"); if (ac && [self respondsToSelector:s]) ctx = ((CGContextRef (*)(id, SEL))objc_msgSend)(self, s); }
@@ -3958,6 +3973,10 @@ static void KKFDSchedule(void) {
     CGContextSetFillColorWithColor(ctx, ac.CGColor);
     CGContextFillRect(ctx, r);
     CGContextRestoreGState(ctx);
+}
+- (void)forceColorFormat:(long long)f {
+    KKFD([NSString stringWithFormat:@"forceColorFormat:%lld", f]);
+    %orig;
 }
 - (void)ensureContext {
     long long f0 = -97, f1 = -97, ff = -97; BOOL marked = NO;
@@ -3985,6 +4004,7 @@ static void KKFDSchedule(void) {
     } @catch (NSException *e) {}
 }
 - (BOOL)_drawKeyString:(id)str inRect:(CGRect)r withStyle:(id)st {
+    if (!KKRendererDetecting(self)) KKFDDraw(self, @"str");
     UIColor *c = nil; NSString *orig = nil, *saved = nil;
     if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
