@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.31"
+#define KKVERSION @"2.9.33"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3591,7 +3591,12 @@ static void KKAlignToTopRow(KKToolbar *tb) {
                     dispatch_async(dispatch_get_main_queue(), ^{ KKRefreshAssistHeight(); for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; });
                 }
             }
-            for (NSValue *v in row) { CGRect r = [ls convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, gKeyVisInsetX, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
+            // 2.9.33：键的 frame 是 UIKBKeyplaneView 里的坐标（全键盘它在 LayoutStar 里右移 4pt），从它换算才和看到的键上下对齐
+            UIView *kpv = nil;
+            { NSMutableArray *q = [ls.subviews mutableCopy]; NSUInteger qi = 0; Class kc = objc_getClass("UIKBKeyplaneView");
+              while (qi < q.count && qi < 60) { UIView *x = q[qi++]; if (kc && [x isKindOfClass:kc] && !x.hidden) { kpv = x; break; } [q addObjectsFromArray:x.subviews]; } }
+            UIView *src = kpv ?: ls;
+            for (NSValue *v in row) { CGRect r = [src convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, gKeyVisInsetX, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
         }
     } @catch (NSException *e) {}
     if (![cols isEqualToArray:tb.cols ?: @[]] && !(cols == nil && tb.cols == nil)) { tb.cols = cols; tb.builtGen = -1; [tb setNeedsLayout]; }
@@ -4002,6 +4007,12 @@ static void KKKeyboardDidShow(NSString *bid) {
 %ctor {
     @autoreleasepool {
         NSString *bid = NSBundle.mainBundle.bundleIdentifier ?: @"";
+        // 2.9.32：第三方键盘扩展（讯飞、搜狗等 .appex）进程里什么都不装：KeyKit 只管系统键盘，不在扩展自己的界面上画面板 / 圆角
+        if ([NSBundle.mainBundle.bundlePath hasSuffix:@".appex"]) {
+            NSDictionary *ext = [NSBundle.mainBundle objectForInfoDictionaryKey:@"NSExtension"];
+            NSString *pt = [ext isKindOfClass:NSDictionary.class] ? ext[@"NSExtensionPointIdentifier"] : nil;
+            if ([pt isKindOfClass:NSString.class] && [pt isEqualToString:@"com.apple.keyboard-service"]) return;
+        }
         gSB = [bid isEqualToString:@"com.apple.springboard"];
         gUnsandboxed = gSB || [bid isEqualToString:@"com.apple.Preferences"];
         KKLoadPrefs();
