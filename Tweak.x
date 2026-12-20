@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.29"
+#define KKVERSION @"2.9.30"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1523,7 +1523,9 @@ static BOOL KKSharedMode(void) { return NO; }   // 2.9.21：停用
 static NSInteger KKToolbarRowCountFor(NSUInteger count);
 // 工具栏一行的目标高度：紧凑 42 / 标准 48 / 宽松 56（按钮上下各留 4 / 7 / 11）
 static CGFloat KKRowTarget(void) { NSInteger z = [KKP(@"ToolbarHeight") integerValue]; return z == 2 ? 56 : (z == 1 ? 48 : 42); }
+static void KKPrimeKeyH(void);
 static CGFloat KKRowH(void) {
+    if (gKeyCellH < 36) KKPrimeKeyH();   // 2.9.30：第一次就用对的高度，不跳
     if (gKeyCellH >= 36) return gKeyCellH;   // 2.9.29：工具栏一行 = 键盘一行的高度
     if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH / KKToolbarRowCountFor(gToolbarItems.count);   // 自动换行时按动态行数均分
     return [KKP(@"ToolbarStyle") integerValue] == 0 ? KKRowTarget() + 2 : 40;
@@ -3512,6 +3514,26 @@ static BOOL KKInCandidateBackdrop(UIView *v) {
     for (UIView *a = v.superview; a && i < 14; a = a.superview, i++) if ([NSStringFromClass(a.class) containsString:@"Candidate"]) return YES;
     return NO;
 }
+// 2.9.30：键格高 = 键盘树（keyplane）里最上一排键的高度，不用等键盘铺好；量不到就用这个 App 上次记下的
+static CGFloat KKTreeKeyCellH(void) {
+    @try {
+        UIKeyboardLayoutStar *ls = gStar;
+        UIKBTree *kp = [ls respondsToSelector:@selector(keyplane)] ? ls.keyplane : nil;
+        NSArray *keys = [kp respondsToSelector:@selector(keys)] ? kp.keys : nil;
+        CGFloat W = ls.bounds.size.width > 0 ? ls.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
+        CGFloat topY = CGFLOAT_MAX, h = 0;
+        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > W / 2) continue; if (kf.origin.y < topY) { topY = kf.origin.y; h = kf.size.height; } }
+        h = round(h);
+        if (h >= 36 && h <= 80) return h;
+    } @catch (NSException *e) {}
+    return 0;
+}
+static NSString *KKKeyHCacheKey(void) { return [NSString stringWithFormat:@"com.hark.keykit.keycellh.%.0f", UIScreen.mainScreen.bounds.size.width]; }
+static void KKPrimeKeyH(void) {
+    CGFloat h = KKTreeKeyCellH();
+    if (h < 36) h = [[NSUserDefaults standardUserDefaults] doubleForKey:KKKeyHCacheKey()];
+    if (h >= 36 && h <= 80) { gKeyCellH = h; gKeyVisH = MAX(28, h - 12); }
+}
 // 2.9.22：工具栏按钮个数、位置和键盘最上一排的键对齐（全键盘 10 个、九宫格 5 个）
 static void KKAlignToTopRow(KKToolbar *tb) {
     if (!tb) return;
@@ -3533,6 +3555,7 @@ static void KKAlignToTopRow(KKToolbar *tb) {
                 CGFloat ch = round(((NSValue *)row.firstObject).CGRectValue.size.height);
                 if (ch >= 36 && ch <= 80 && fabs(ch - gKeyCellH) > 0.5) {
                     gKeyCellH = ch; gKeyVisH = MAX(28, ch - 12);
+                    [[NSUserDefaults standardUserDefaults] setDouble:ch forKey:KKKeyHCacheKey()];
                     gPrefsGen++;   // 工具栏、底栏按新高度重建
                     dispatch_async(dispatch_get_main_queue(), ^{ KKRefreshAssistHeight(); for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; });
                 }
