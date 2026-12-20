@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.10"
+#define KKVERSION @"2.9.11"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -272,10 +272,20 @@ static UIImage *KKOutlineSymbol(NSString *sym, CGFloat size, UIImageSymbolWeight
 }
 static int KKPicGlyphTone(BOOL dock);   // 2.9.9：1 = 该处背景亮 → 深色图标，0 = 暗 → 白图标，-1 = 不适用
 static BOOL KKExtKB(void);
+// 2.9.11：图片主题下图标一律白色 + 深色阴影（KKPicGlyphShadow），任何位置的图片上都看得清；亮度取色实测不可靠
 static UIColor *KKPicGlyphFor(BOOL dock) {
-    int t = KKPicGlyphTone(dock);
-    if (t < 0) return nil;
-    return t ? [UIColor colorWithRed:0.11 green:0.11 blue:0.12 alpha:1] : [UIColor colorWithWhite:0.97 alpha:1];
+    (void)dock;
+    if (!gPicTheme) return nil;
+    return [UIColor colorWithWhite:0.98 alpha:1];
+}
+static void KKPicGlyphShadow(UIView *b) {
+    BOOL on = gPicTheme && !KKExtKB();
+    UIView *iv = [b isKindOfClass:UIButton.class] ? (UIView *)((UIButton *)b).imageView : b;
+    if (!iv) return;
+    iv.layer.shadowColor = UIColor.blackColor.CGColor;
+    iv.layer.shadowOpacity = on ? 0.55 : 0;
+    iv.layer.shadowRadius = on ? 1.5 : 0;
+    iv.layer.shadowOffset = CGSizeMake(0, on ? 0.5 : 0);
 }
 static UIColor *KKGlyphColor(void) {
     static UIColor *c; static dispatch_once_t once;
@@ -1368,6 +1378,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
         NSArray *pc = KKPillColors();
         b.backgroundColor = pc[0];
         b.tintColor = pc[1];
+        KKPicGlyphShadow(b);
         [b setTitleColor:b.tintColor forState:UIControlStateNormal];
         b.layer.cornerRadius = 5.5;   // 工具栏图标按钮固定小圆角，不跟 KeyRound 放大
         b.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1973,7 +1984,6 @@ static BOOL KKIsDoneBar(UIView *acc) {
         Class wk0 = objc_getClass("WKContentView");
         BOOL own = acc && kb && ![acc isKindOfClass:KKToolbar.class] && !(wk0 && [r0 isKindOfClass:wk0]) &&
                    ![NSStringFromClass([acc class]) containsString:@"FormAccessory"] && !KKIsDoneBar(acc);
-        if (own && [acc isKindOfClass:UIView.class] && ((UIView *)acc).bounds.size.height < 1 && ((UIView *)acc).intrinsicContentSize.height < 1) own = NO;   // 零高度占位不算
         gAppOwnBar = own;
     }
     if (acc && gDebug) gDiagAcc = [NSString stringWithFormat:@"%@ r=%@", NSStringFromClass([acc class]), NSStringFromClass([KKInputResponder() class])];
@@ -2669,6 +2679,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
             KKButton *b = KKMakeButton(items[i], text, NO, 40);
             b.isDock = YES;
             b.tintColor = dockC;
+            KKPicGlyphShadow(b);
             [b setTitleColor:dockC forState:UIControlStateNormal];
             b.contentEdgeInsets = UIEdgeInsetsZero;
             b.imageEdgeInsets = UIEdgeInsetsZero; b.titleEdgeInsets = UIEdgeInsetsZero;
@@ -3536,7 +3547,13 @@ static void KKLayoutBackdrop(UIView *bdv) {
     if (gPicTheme && bdv.window) {
         CGRect pw = [panel convertRect:panel.bounds toView:nil];
         CGFloat top = pw.origin.y;
-        if (avOK && joined) top = MIN(top, avf.origin.y);
+        // 2.9.11：只要候选栏 / 工具栏那一行就在面板正上方，图片区域就从它的顶边开始（以前要求同一窗口 + 判成「接上」，
+        // 判不中时工具栏那一行落在图片区域外，只能拉伸图片边缘 → 一条竖纹、和下面分成两块）
+        UIView *av2 = gAV;
+        if (av2 && av2.window && !av2.hidden && av2.bounds.size.height > 20 && !KKAVTall(av2) && ![bdv isDescendantOfView:av2]) {
+            CGRect a2 = [av2 convertRect:av2.bounds toView:nil];
+            if (CGRectGetMaxY(a2) > pw.origin.y - 8 && a2.origin.y < pw.origin.y) top = MIN(top, a2.origin.y);
+        }
         CGRect U = CGRectMake(pw.origin.x, top, pw.size.width, MAX(CGRectGetMaxY(pw) - 40 - top, 1));
         CGRect oldU = gPicU;
         KKPicSetGeometry(U, mine);
