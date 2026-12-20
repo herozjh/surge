@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.84"
+#define KKVERSION @"2.9.85"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4497,9 +4497,13 @@ static void KKKeyboardDidShow(NSString *bid) {
                 gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
                 // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
                 // 保持结束时还补着就让系统重排一次
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    gExtHoldH = 0;
-                    if (gExtExtra > 0.5 && KKExtKBNow()) { gExtExtra = 0; KKTL(@"保持结束重排"); [KKInputResponder() reloadInputViews]; }
+                // 2.9.85：每 0.1 秒看一次，键盘一被撑得比原高度还高就马上重排（不再等 1.6 秒）；1.6 秒时还补着也重排
+                CGFloat hold = gExtHoldH; CFAbsoluteTime t0 = gExtHoldAt;
+                for (int i = 1; i <= 16; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (gExtHoldAt != t0 || !KKExtKBNow()) return;
+                    BOOL over = gKBFrame.size.height > hold + 1.5;
+                    if (gExtExtra > 0.5 && (over || i == 16)) { gExtExtra = 0; gExtHoldH = 0; KKTL(@"保持结束重排"); [KKInputResponder() reloadInputViews]; }
+                    else if (i == 16) gExtHoldH = 0;
                 });
             } else gExtHoldH = 0;
             if (gExtKB && gDiagT0 > 0) { gSwitchAt = CFAbsoluteTimeGetCurrent(); gDiagTLDone = NO; gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; KKTL([NSString stringWithFormat:@"切到第三方 kb%@", NSStringFromCGRect(gKBFrame)]); }
