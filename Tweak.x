@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.69"
+#define KKVERSION @"2.9.70"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3964,7 +3964,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
         st.appAcc = appAcc;
         // 圆角模式：取键盘最上沿左角正后方 App 的颜色，铺到宿主上
         st.hostColor = nil;
-        BOOL settling = round && bdv.window && CFAbsoluteTimeGetCurrent() < gSettleUntil && KKGoodHC(dark);
+        BOOL settling = round && bdv.window && (CFAbsoluteTimeGetCurrent() < gSettleUntil || gKBAnimating) && KKGoodHC(dark);   // 2.9.70：动画期间也用记住的
         if (settling) st.hostColor = KKGoodHC(dark);   // 2.9.62：刚弹出 / 刚切回 / 刚换输入法：App 的栏还没到位，先用这个 App 上次取对的颜色，稳了再取
         else if (round && bdv.window) {
             BOOL sampled = NO;
@@ -3991,7 +3991,8 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 if (gKBFrame.origin.y < topEdge - 3) st.hostColor = KKPixelOf(bdv.window, [bdv.window convertPoint:CGPointMake(CGRectGetMinX(mine) + 6, topEdge - 2) fromWindow:nil]);
             }
             sampled = st.hostColor != nil;
-            if (sampled) KKSetGoodHC(st.hostColor, dark);
+            // 2.9.70：只在键盘停稳、App 的栏都到位后记（Reynard 的完成栏比键盘晚到，弹出时取到的是后面网页的深色，记下来下次滑动时圆角旁就是黑的）
+            if (sampled && !gKBAnimating && CFAbsoluteTimeGetCurrent() >= gSettleUntil) KKSetGoodHC(st.hostColor, dark);
             else if (KKGoodHC(dark)) { st.hostColor = KKGoodHC(dark); KKRetryHC(); }   // 2.9.62：取不到不再直接用白底，先用记住的，过一会儿再取
             if (!st.hostColor) st.hostColor = KKSampleBehind(CGPointMake(CGRectGetMinX(mine) + 6, kbTop + 6), bdv.traitCollection);
             if (!st.hostColor) { st.hostColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:bdv.traitCollection]; KKRetryHC(); }
@@ -4364,7 +4365,7 @@ static void KKKeyboardDidShow(NSString *bid) {
             KKReloadIfStale();
             gKBAnimating = YES;
             if (!gDiagTLDone) { gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; KKTL(@"WillShow"); }
-            KKSettle(0.45);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色
+            KKSettle(0.8);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色（2.9.70：0.45→0.8，Reynard 完成栏晚到）
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             // 兜底：DidShow 没来也在 0.6s 后恢复
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
