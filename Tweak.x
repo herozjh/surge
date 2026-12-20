@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.77"
+#define KKVERSION @"2.9.78"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1284,9 +1284,10 @@ static NSArray *KKPillColors(void) {
     static NSArray *cached; static NSInteger gen = -1;
     if (cached && gen == gPrefsGen) return cached;
     BOOL ce = KKB(@"ColorsEnabled");
-    UIColor *fl = ce ? KKHexColor(KKS(@"FuncBgL")) : nil, *fd = ce ? KKHexColor(KKS(@"FuncBgD")) : nil;
-    UIColor *tl = ce ? KKHexColor(KKS(@"FuncFgL")) : nil, *td = ce ? KKHexColor(KKS(@"FuncFgD")) : nil;
-    BOOL s26 = gStyle26, grey = gFuncGrey;
+    // 2.9.78：用户要工具栏 / 底栏按钮和字母键一样（同底色、同圆角、底部阴影）：取字母键的配色，不再跟功能键灰
+    UIColor *fl = ce ? KKHexColor(KKS(@"CharBgL")) : nil, *fd = ce ? KKHexColor(KKS(@"CharBgD")) : nil;
+    UIColor *tl = ce ? KKHexColor(KKS(@"CharFgL")) : nil, *td = ce ? KKHexColor(KKS(@"CharFgD")) : nil;
+    BOOL s26 = gStyle26, grey = NO;
     // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
     UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
     UIColor *bg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -1303,6 +1304,15 @@ static NSArray *KKPillColors(void) {
     }];
     cached = @[bg, fg]; gen = gPrefsGen;
     return cached;
+}
+// 2.9.78：按键同款外形：圆角跟字母键（iOS 26 / 图片主题 8.5pt），底部 1pt 硬阴影（立体感）
+static void KKKeyFace(UIView *v) {
+    v.layer.cornerRadius = (gStyle26 || gPicTheme || KKB(@"KeyRound")) ? 8.5 : 5.5;
+    v.layer.cornerCurve = kCACornerCurveContinuous;
+    v.layer.shadowColor = UIColor.blackColor.CGColor;
+    v.layer.shadowOpacity = gPicTheme ? 0.18 : 0.30;
+    v.layer.shadowOffset = CGSizeMake(0, 1);
+    v.layer.shadowRadius = 0;
 }
 
 #pragma mark - 按钮
@@ -1400,15 +1410,8 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
         b.tintColor = pc[1];
         KKPicGlyphShadow(b);
         [b setTitleColor:b.tintColor forState:UIControlStateNormal];
-        b.layer.cornerRadius = 5.5;   // 工具栏图标按钮固定小圆角，不跟 KeyRound 放大
-        b.layer.cornerCurve = kCACornerCurveContinuous;
+        KKKeyFace(b);
         if (KKTextureOn()) { b.layer.borderWidth = 0.5; b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.25].CGColor; }
-        if (!gStyle26) {
-            b.layer.shadowColor = UIColor.blackColor.CGColor;
-            b.layer.shadowOpacity = 0.32;
-            b.layer.shadowOffset = CGSizeMake(0, 1);
-            b.layer.shadowRadius = 0;
-        }
     }
     b.contentEdgeInsets = (pill && !label && img) ? UIEdgeInsetsZero : UIEdgeInsetsMake(0, 10, 0, 10);
     [b addTarget:[KKTarget shared] action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
@@ -2674,8 +2677,7 @@ static UIView *KKDockBG(UIView *dock, UIView *cur) {
     UIView *bg = cur ?: [UIView new];
     bg.userInteractionEnabled = NO;
     bg.backgroundColor = KKPillColors()[0];
-    bg.layer.cornerRadius = 5.5;
-    bg.layer.cornerCurve = kCACornerCurveContinuous;
+    KKKeyFace(bg);
     if (bg.superview != dock) [dock insertSubview:bg atIndex:0];
     else [dock sendSubviewToBack:bg];
     return bg;
@@ -2763,11 +2765,13 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         box.globeBG.hidden = NO;
         box.globeBG.frame = CGRectMake(round(cx(0) - bw / 2), round(cy - bh / 2), bw, bh);
         k = 1;
+        globe.tintColor = KKPillColors()[1];   // 2.9.78：地球图标和按钮图标同色（黑）
     } else box.globeBG.hidden = YES;
     if (mOn) {
         box.micBG = KKDockBG(dock, box.micBG);
         box.micBG.hidden = NO;
         box.micBG.frame = CGRectMake(round(cx(N - 1) - bw / 2), round(cy - bh / 2), bw, bh);
+        mic.tintColor = KKPillColors()[1];
     } else box.micBG.hidden = YES;
     if (!slotsItems) { box.hidden = YES; return; }
     box.hidden = NO;
@@ -2861,7 +2865,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     }
     if (!on) {
         // 关掉底栏：系统按钮恢复原样
-        if (box) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
+        if (box) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.tintColor = nil; mic.tintColor = nil; globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
         return;
     }
     // 底栏模式：0 都隐藏 1 仅地球 2 仅听写 3 都保留
@@ -2873,7 +2877,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     NSInteger per = MIN(MAX([KKP(@"DockPerPage") integerValue], 1), 8);
     BOOL paging = KKB(@"DockPaging");
     // 2.9.6：iOS 26 风格 / 图片主题且不是文字底栏时，底栏和工具栏一样：每个图标一个按键色圆角块，均分排开（地球 / 麦克风也垫同样的块）
-    BOOL pillStyle = NO;   // 2.9.35：用户要底栏图标不要底块：一律和系统地球 / 麦克风一样只画图标
+    BOOL pillStyle = !text;   // 2.9.78：文字底栏除外；用户改要底栏图标也是字母键同款方块（2.9.35 曾去掉底块）
     if (!box || box.gen != gPrefsGen || box.pillStyle != pillStyle) {
         [box.globeBG removeFromSuperview]; [box.micBG removeFromSuperview];
         [box removeFromSuperview];
