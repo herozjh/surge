@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.8"
+#define KKVERSION @"2.10.9"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1239,7 +1239,7 @@ static UIColor *KKPicAccent(void) { return gPicAccOK ? [UIColor colorWithRed:gPi
 static NSArray *KKPicKeyGrad(BOOL func) {
     UIColor *ac = KKPicAccent(); if (!ac) return nil;
     UIColor *W = UIColor.whiteColor, *K = UIColor.blackColor;
-    if (func) return @[KKMix(ac, W, gPicDark ? 0.10 : 0.30), KKMix(ac, K, gPicDark ? 0.25 : 0.10)];
+    (void)func;   // 2.10.9：用户要周围功能键和中间键同色
     return gPicDark ? @[KKMix(ac, W, 0.10), KKMix(ac, K, 0.40)] : @[KKMix(ac, W, 0.85), KKMix(ac, W, 0.65)];
 }
 static UIColor *KKPicCharFg(void) { UIColor *ac = KKPicAccent(); return (gPicDark || !ac) ? UIColor.whiteColor : KKMix(ac, UIColor.blackColor, 0.70); }
@@ -3565,7 +3565,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             if (pic) {
                 UIColor *uf = colors ? KKHexColor(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD])) : nil;
                 if (uf) fg = KKRGBAString(uf);
-                else if (gr) fg = KKRGBAString(cls == 1 ? UIColor.whiteColor : KKPicCharFg());
+                else if (gr) fg = KKRGBAString(KKPicCharFg());
                 else if (!ret || gPicDark) fg = gPicDark ? @"rgba(255,255,255,1.000000)" : @"rgba(20,20,22,1.000000)";
                 if (fg) tag = [tag stringByAppendingFormat:@"f%@", fg];   // 字色进缓存 key，改字色就重画
             }
