@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.12"
+#define KKVERSION @"2.9.13"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1067,6 +1067,7 @@ static NSString *gPicKey;
 static CGSize gPicSize;
 static uint8_t gPicGrid[32 * 24 * 4];   // 32x24 平均色网格，给按键取色
 static BOOL gPicGridOK;
+static __weak UIView *gPicPanel;   // 2.9.13：铺图片的键盘面板（图片区域扩了要让它重排）
 static CGRect gPicU, gPicKB;         // 窗口坐标：图片铺满的区域（候选栏顶到屏幕底）/ 键盘面板（按键）区域
 static NSString *gPicGeo = @"";
 static void KKRedrawKeyplanes(void);
@@ -1237,6 +1238,9 @@ static void KKPicSetGeometry(CGRect U, CGRect KB) {
         KKRefreshGlyphs();   // 2.9.9：图片位置变了，工具栏 / 底栏图标按新位置的亮度重新取色
     });
 }
+// 2.9.13：候选栏 / 工具栏那行的底自己报上来的顶边（窗口坐标）及当时面板顶。面板量图片区域时，
+// 只要面板顶没变就把图片区域顶抬到这里——不再依赖 gAV / 窗口判断，判不中时那一行只能拉伸图片边缘（竖纹、色块和下面分开）
+static CGFloat gPicAboveTop = CGFLOAT_MAX, gPicAboveFor = -1;
 // 给一个容器（键盘面板 / 候选栏底）铺上背景图的对应部分（tag 3）
 static void KKPicApply(UIView *container) {
     if (!container) return;
@@ -1253,7 +1257,17 @@ static void KKPicApply(UIView *container) {
     pv.frame = container.bounds;
     if ((__bridge CGImageRef)pv.layer.contents != gPicCG) pv.layer.contents = (__bridge id)gPicCG;
     pv.alpha = KKPicOpacity();
-    if (container.window) pv.layer.contentsRect = KKPicContentsRect([container convertRect:container.bounds toView:nil]);
+    if (!container.window) return;
+    CGRect win = [container convertRect:container.bounds toView:nil];
+    CGRect U, KB; KKPicAreas(&U, &KB);
+    // 这一块在图片区域上方、紧挨着（候选栏 / 工具栏那行）：记下来并把图片区域往上扩，然后整体按新区域重算
+    if (!CGRectIsEmpty(gPicU) && win.origin.y < gPicU.origin.y - 0.5 && CGRectGetMaxY(win) > gPicU.origin.y - 8 && win.size.height < 150) {
+        gPicAboveTop = win.origin.y; gPicAboveFor = gPicKB.origin.y;
+        CGRect nu = gPicU; nu.size.height += nu.origin.y - win.origin.y; nu.origin.y = win.origin.y;
+        KKPicSetGeometry(nu, gPicKB);
+        dispatch_async(dispatch_get_main_queue(), ^{ [gPicPanel setNeedsLayout]; });
+    }
+    pv.layer.contentsRect = KKPicContentsRect(win);
 }
 // iOS 26 风格的毛玻璃底：开着「毛玻璃底」、没开安全模式 / 降低透明度、没用图片主题
 static BOOL KKBlurWanted(void) {
@@ -1791,6 +1805,7 @@ static UIView *KKAssistBackground(UIView *av, id bd) {
     if (darkAV) { if (av.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) { av.overrideUserInterfaceStyle = UIUserInterfaceStyleDark; objc_setAssociatedObject(av, kKKAVStyleKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); } }
     else if (objc_getAssociatedObject(av, kKKAVStyleKey)) { av.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified; objc_setAssociatedObject(av, kKKAVStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
     if (!want) {
+        if (bg.superview) gPicAboveTop = CGFLOAT_MAX;
         [bg removeFromSuperview];
         UIView *bdv0 = [bd isKindOfClass:UIView.class] ? bd : nil;
         NSNumber *oa = bdv0 ? objc_getAssociatedObject(bdv0, kKKAVStyleKey) : nil;
@@ -3578,6 +3593,8 @@ static void KKLayoutBackdrop(UIView *bdv) {
             CGRect a2 = [av2 convertRect:av2.bounds toView:nil];
             if (CGRectGetMaxY(a2) > pw.origin.y - 8 && a2.origin.y < pw.origin.y) top = MIN(top, a2.origin.y);
         }
+        if (gPicAboveTop < top && fabs(gPicAboveFor - mine.origin.y) < 1 && top - gPicAboveTop < 150) top = gPicAboveTop;
+        gPicPanel = panel;
         CGRect U = CGRectMake(pw.origin.x, top, pw.size.width, MAX(CGRectGetMaxY(pw) - 40 - top, 1));
         CGRect oldU = gPicU;
         KKPicSetGeometry(U, mine);
