@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.95"
+#define KKVERSION @"2.9.96"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3012,6 +3012,13 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     }
     box.globe = globe; box.mic = mic;
     box.hidden = NO;
+    {
+        // 2.9.96：第三方键盘（讯飞等）时宿主外观常被报成深色，底栏按钮变深灰（用户截图 IMG_3446）。
+        // 用户要求和系统键盘时的默认底栏一样：第三方键盘时底栏跟屏幕外观走
+        UIUserInterfaceStyle st = KKExtKBNow() ? UIScreen.mainScreen.traitCollection.userInterfaceStyle : UIUserInterfaceStyleUnspecified;
+        for (UIView *v in @[box, box.globeBG ?: (UIView *)box, box.micBG ?: (UIView *)box])
+            if (v.overrideUserInterfaceStyle != st) v.overrideUserInterfaceStyle = st;
+    }
     // 2.9.8：「底栏位置」改为整个键盘下移（缩短系统底栏区，见上面 deviceSpecificPadding），这里不再单独平移底栏；系统按钮也不再 transform
     globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity;
     if (pillStyle) {
