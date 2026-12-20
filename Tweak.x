@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.41"
+#define KKVERSION @"2.9.42"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3807,7 +3807,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
         // 再用系统给的键盘整体位置兜底：键盘整体顶边比这块面板高，说明上面还有别的条（候选栏等）
         if (!appAcc && !CGRectIsEmpty(gKBFrame) && bdv.window) {
             if (gKBFrame.origin.y < mine.origin.y - 3 && !tbOn) appAcc = YES;
-            if (KKEmbedMode() && gKBFrame.origin.y < mine.origin.y - 3) appAcc = YES;
+            if (KKEmbedMode() && avOK && gKBFrame.origin.y < mine.origin.y - 3) appAcc = YES;   // 2.9.42：候选栏不在位（切换键盘中、gKBFrame 还是上一个键盘的）不算
         }
         st.appAcc = appAcc;
         // 圆角模式：取键盘最上沿左角正后方 App 的颜色，铺到宿主上
@@ -3825,7 +3825,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
             if (!st.hostColor) st.hostColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:bdv.traitCollection];
         }
     }
-    BOOL joined = tbOn || st.appAcc;
+    BOOL joined = (tbOn && avOK) || st.appAcc;   // 2.9.42：切换键盘时候选栏（工具栏在里面）还没到位：面板自己切圆角，不先显示直角
     if (gDebug) gDiagBD = [NSString stringWithFormat:@"面板顶%.0f 键盘顶%.0f 宿主%d 接上%d 圆角%d", mine.origin.y, gKBFrame.origin.y, host != nil, joined, round];
     // iOS 26 风格、上面没有别的行：面板顶边往上抬 10pt，最外侧按键不会戳出圆角
     // 2.9.18：一层背景。候选栏 / 工具栏那一行就贴在面板正上方时，面板直接往上铺到它的顶边，候选栏自己不再有底；
