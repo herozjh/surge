@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.94"
+#define KKVERSION @"2.9.95"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2790,6 +2790,17 @@ static CGFloat KKScreenCornerRadius(void) {
     }
     return r;
 }
+// 2.9.95：系统地球 / 右下角按钮的彩色：从工具栏彩色图标同一套颜色里随机挑（每次改设置重新随机，两个不同色）
+static UIColor *KKRandIconColor(int which) {
+    static NSArray *cols; if (!cols) cols = @[KKRGB(0x5B8DEF), KKRGB(0xD9A23B), KKRGB(0x4FA36B), KKRGB(0x8C7AE6), KKRGB(0xD9667B), KKRGB(0x3BA7B5)];
+    static NSInteger gen = -1; static NSUInteger pick[2];
+    if (gen != gPrefsGen) {
+        gen = gPrefsGen;
+        pick[0] = arc4random_uniform((uint32_t)cols.count);
+        pick[1] = (pick[0] + 1 + arc4random_uniform((uint32_t)cols.count - 1)) % cols.count;
+    }
+    return cols[pick[which & 1]];
+}
 static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIView *mic, NSInteger per) {
     CGFloat W = dock.bounds.size.width;
     BOOL gOn = globe && !globe.hidden, mOn = mic && !mic.hidden;
@@ -2846,13 +2857,13 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         box.globeBG.hidden = NO;
         box.globeBG.frame = CGRectMake(round(cx(0) - bw / 2), round(cy - bh / 2), bw, bh);
         k = 1;
-        globe.tintColor = KKB(@"ToolColorIcons") ? KKRGB(0x5B8DEF) : KKPillColors()[1];   // 2.9.94：开「彩色图标」时地球也上彩色
+        globe.tintColor = KKB(@"ToolColorIcons") ? KKRandIconColor(0) : KKPillColors()[1];   // 2.9.95：开「彩色图标」时地球随机彩色
     } else box.globeBG.hidden = YES;
     if (mOn) {
         box.micBG = KKDockBG(dock, box.micBG);
         box.micBG.hidden = NO;
         box.micBG.frame = CGRectMake(round(cx(N - 1) - bw / 2), round(cy - bh / 2), bw, bh);
-        mic.tintColor = KKB(@"ToolColorIcons") ? KKRGB(0xD9667B) : KKPillColors()[1];   // 2.9.94：右下角系统按钮同上
+        mic.tintColor = KKB(@"ToolColorIcons") ? KKRandIconColor(1) : KKPillColors()[1];   // 2.9.95：右下角系统按钮同上
     } else box.micBG.hidden = YES;
     if (!slotsItems) { box.hidden = YES; return; }
     box.hidden = NO;
