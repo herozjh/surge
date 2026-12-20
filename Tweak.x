@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.75"
+#define KKVERSION @"2.9.76"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1440,6 +1440,25 @@ static void KKStyleGlassTint(UIView *tint, UITraitCollection *tc) {
 // 工具栏在不在：在的话键盘面板顶部改直角，两块拼成一块
 static BOOL gToolbarShowing;
 static NSHashTable *gBackdrops;
+// 2.9.76：切到第三方键盘（讯飞）时，系统先按默认高度（按键区 233 + 底边距）排、几百毫秒后第三方才报自己的高度 →
+// 键盘先缩再弹，完成栏跟着上下跳、讯飞圆角外露黑。这段时间里底边距补到切换前系统键盘的高度（自适应：第三方内容长高了就自动不补）
+static CGFloat gSysKBH;            // 最近一次系统键盘的总高度
+static CGFloat gExtHoldH;          // 切到第三方时要保持的高度（0 = 不保持）
+static CFAbsoluteTime gExtHoldAt;
+static CGFloat KKCompatH(void) {
+    static Class cc; if (!cc) cc = objc_getClass("_UIKBCompatInputView");
+    for (UIView *b in gBackdrops.allObjects) {
+        if (!b.window) continue;
+        UIView *h = b.superview; while (h && ![NSStringFromClass(h.class) isEqualToString:@"UIInputSetHostView"]) h = h.superview;
+        for (UIView *c in h.subviews) if ([c isKindOfClass:cc]) return c.bounds.size.height;
+    }
+    return -1;
+}
+static BOOL KKExtHolding(void) {
+    if (gExtHoldH <= 0) return NO;
+    if (CFAbsoluteTimeGetCurrent() - gExtHoldAt > 1.5) { gExtHoldH = 0; return NO; }
+    return YES;
+}
 static NSHashTable *gToolbars;
 static __weak UIView *gAV;
 static void KKNoteToolbarShowing(void);
@@ -2304,7 +2323,7 @@ static void KKUpdateIdle(void) {
 }
 %new
 - (double)kk_prefH:(double)h {
-    if (KKExtKBNow()) return h;
+    if (KKExtKBNow()) return KKExtHolding() ? 0 : h;   // 2.9.76：保持高度期间系统候选栏不算进第三方键盘
     // 系统本来不显示候选栏的输入框（如 Safari 地址栏的英文键盘）：我们强制显示时给工具栏需要的高度
     if (h <= 0 && gForcedAssist && KKEmbedWanted()) return KKSharedMode() ? MAX(KKSharedTargetH(), 30) : KKEmbedH();
     if (h > 0 && KKSharedMode()) {
@@ -2784,6 +2803,12 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         BOOL mExt = NO;
         if (m && [m respondsToSelector:@selector(isExtensionInputMode)]) mExt = ((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isExtensionInputMode));
         if (KKOn() && !gSB && KKInKBMode() && KKB(@"ToolbarEnabled") && !land && !mExt && !KKExtKBNow()) e.top += KKEmbedH();
+        if (KKOn() && !gSB && !land && (mExt || KKExtKBNow()) && KKExtHolding()) {   // 2.9.76：见 gExtHoldH
+            CGFloat ch = KKCompatH();
+            if (ch > 0) { CGFloat extra = gExtHoldH - (ch + e.bottom); if (extra > 0.5 && extra < 150) e.bottom += extra; }
+            KKTL([NSString stringWithFormat:@"保持 ch%.0f b%.0f", ch, e.bottom]);
+            return e;
+        }
         if (!KKOn() || !KKB(@"DockEnabled")) return e;
         // 2.9.62：第三方键盘（讯飞）不缩底边距：切过去的头几帧按缩过的排、随后系统又按原高度排，键盘整块往上跳一下
         if (mExt || KKExtKBNow()) return e;
@@ -4407,12 +4432,14 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         [nc addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+            if (!KKExtKBNow() && gKBFrame.size.height > 200 && CGRectGetMaxY(gKBFrame) <= UIScreen.mainScreen.bounds.size.height + 1 && gKBFrame.origin.y < UIScreen.mainScreen.bounds.size.height - 1) gSysKBH = gKBFrame.size.height;
             KKTL([NSString stringWithFormat:@"KB变 %@ ext%d av%@ star%@", NSStringFromCGRect(gKBFrame), KKExtKBNow(), gAV ? NSStringFromCGRect(gAV.frame) : @"-", gStar ? NSStringFromCGRect(gStar.frame) : @"-"]);
             dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout]; });
         }];
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
+            if (gExtKB && gSysKBH > 0 && KKOn()) { gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); } else gExtHoldH = 0;
             if (gExtKB && gDiagT0 > 0) { gSwitchAt = CFAbsoluteTimeGetCurrent(); gDiagTLDone = NO; gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; KKTL([NSString stringWithFormat:@"切到第三方 kb%@", NSStringFromCGRect(gKBFrame)]); }
             if (gExtKB) { KKRestoreSystemViews(); for (UIView *b in gBackdrops.allObjects) for (UIView *v in b.subviews) if (v.tag == 0x6B6B) v.hidden = YES; } else KKSettle(0.45);
             // 2.9.62：切换输入法时整块键盘窗口淡入淡出一下（讯飞 / 系统键盘高度不同，直接换太生硬）
