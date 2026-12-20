@@ -189,10 +189,10 @@ static void KKLoadPrefs(void) {
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     gLookSig = [NSString stringWithFormat:@"kk%lx", (unsigned long)sig.hash];
-    gDebug = [m[@"Debug"] boolValue];
+    gDebug = NO;   // 2.9.7：设置页去掉「调试提示」，旧存值一律忽略
     gOn = [m[@"Enabled"] boolValue];
     gStyle26 = gOn && [m[@"Style26"] boolValue];
-    gSafeMode = [m[@"SafeMode"] boolValue];
+    gSafeMode = NO;   // 2.9.7：设置页去掉「安全模式」，旧存值一律忽略（不会卡在安全模式）
     gFuncGrey = [m[@"FuncKeyColor"] integerValue] == 1;
     {
         NSInteger th = [m[@"Theme"] integerValue];

@@ -58,7 +58,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>iOS 26 风格（默认开）：按 iOS 26 真机键盘——全宽、顶部 32pt 大圆角、浅灰毛玻璃底，所有按键（含功能键、空格）白色、圆角 8.5pt，回车可用时为蓝色，无按键阴影。功能键颜色：可改回旧的灰色功能键。毛玻璃底：键盘底透出后面的内容（降低透明度 / 安全模式时自动不透明）。主题：6 款图片主题或自定义背景图，按键变成玻璃质感；背景图不透明度 / 模糊对图片主题都有效。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
+			<string>iOS 26 风格（默认开）：按 iOS 26 真机键盘——全宽、顶部 32pt 大圆角、浅灰毛玻璃底，所有按键（含功能键、空格）白色、圆角 8.5pt，回车可用时为蓝色，无按键阴影。功能键颜色：可改回旧的灰色功能键。毛玻璃底：键盘底透出后面的内容（开了降低透明度时自动不透明）。主题：6 款图片主题或自定义背景图，按键变成玻璃质感；背景图不透明度 / 模糊对图片主题都有效。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
 			<key>label</key>
 			<string>外观</string>
 		</dict>
@@ -221,8 +221,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>安全模式：不接管长按 / 滑键触摸、不改按键渲染（按键颜色、圆角、阴影保持系统原样），用于排查崩溃或显示问题；面板、工具栏、底栏照常。</string>
 			<key>label</key>
 			<string>通用</string>
 		</dict>
@@ -243,38 +241,6 @@
 			<string>power</string>
 			<key>label</key>
 			<string>启用 KeyKit</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>Debug</string>
-			<key>kkColor</key>
-			<string>8E8E93</string>
-			<key>kkSymbol</key>
-			<string>ladybug.fill</string>
-			<key>label</key>
-			<string>调试提示</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<false/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>SafeMode</string>
-			<key>kkColor</key>
-			<string>8E8E93</string>
-			<key>kkSymbol</key>
-			<string>shield.lefthalf.filled</string>
-			<key>label</key>
-			<string>安全模式：不接管长按/不改按键渲染</string>
 		</dict>
 		<dict>
 			<key>cell</key>

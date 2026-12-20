@@ -262,7 +262,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>iOS 26 风格开着「毛玻璃底」时，底色作为毛玻璃的着色，浓度由下面的滑块决定；关闭毛玻璃底（或降低透明度、安全模式）时，底色是不透明的纯色背景。使用画面主题时不生效。</string>
+			<string>iOS 26 风格开着「毛玻璃底」时，底色作为毛玻璃的着色，浓度由下面的滑块决定；关闭毛玻璃底（或开了降低透明度）时，底色是不透明的纯色背景。使用画面主题时不生效。</string>
 			<key>label</key>
 			<string>键盘背景</string>
 		</dict>
