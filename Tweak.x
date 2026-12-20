@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.38"
+#define KKVERSION @"2.9.39"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1533,7 +1533,7 @@ static CGFloat KKRowH(void) {
 // 共用模式：工具栏想要的总高度（行数 × 行高），候选栏比它高时只占底部这一截，并尽量把候选栏压到这个高度
 static CGFloat KKSharedTargetH(void) {
     if (gKeyCellH < 36) KKPrimeKeyH();
-    if (gKeyCellH >= 36) return gKeyCellH;   // 2.9.36：一行，和键盘一行一样高
+    if (gKeyCellH >= 36) return gKeyCellH + 8;   // 2.9.36：一行，和键盘一行一样高；2.9.39：上面多留 8pt，最左 / 最右按钮不贴着面板圆角
     NSInteger want = MIN(MAX([KKP(@"ToolbarRows") integerValue], 1), 2);
     NSInteger fit = (NSInteger)((gToolbarItems.count + 9) / 10);
     return KKRowTarget() * MAX(want, MAX(fit, 1));
@@ -1977,6 +1977,7 @@ static void KKLayoutShared(UIView *av) {
     if (!show) { tb.hidden = YES; return; }
     // 工具栏只占需要的高度，贴着按键放在候选栏这块的底部（候选栏比工具栏高时上面空出来的部分仍是同色底）
     CGFloat th = MIN(H, MAX(KKSharedTargetH(), 30));
+    if (gKeyCellH >= 36) th = MIN(H, gKeyCellH);   // 2.9.39：工具栏只占贴按键的那一行，上面的 8pt 空着
     if (fabs(gSharedRowH - th) > 0.5) { gSharedRowH = th; [tb setNeedsLayout]; }
     if (!tb) {
         gMakeEmbedded = YES;
