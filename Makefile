@@ -1,6 +1,11 @@
 TARGET := iphone:clang:16.5:15.0
 ARCHS = arm64 arm64e
 THEOS_PACKAGE_SCHEME = roothide
+# 本地 Linux 构建：用 clang-21 包装器出新 arm64e ABI（caps 0x80）；CI（macOS）上这个文件不存在，不影响
+ifneq ($(wildcard /workspace/theos/clang21/ios-clang),)
+TARGET_CC = /workspace/theos/clang21/ios-clang
+TARGET_CXX = /workspace/theos/clang21/ios-clang++
+endif
 INSTALL_TARGET_PROCESSES = SpringBoard
 
 include $(THEOS)/makefiles/common.mk
