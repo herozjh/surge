@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.61"
+#define KKVERSION @"2.9.62"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2718,6 +2718,8 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         if (m && [m respondsToSelector:@selector(isExtensionInputMode)]) mExt = ((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isExtensionInputMode));
         if (KKOn() && !gSB && KKInKBMode() && KKB(@"ToolbarEnabled") && !land && !mExt && !KKExtKBNow()) e.top += KKEmbedH();
         if (!KKOn() || !KKB(@"DockEnabled")) return e;
+        // 2.9.62：第三方键盘（讯飞）不缩底边距：切过去的头几帧按缩过的排、随后系统又按原高度排，键盘整块往上跳一下
+        if (mExt || KKExtKBNow()) return e;
         CGFloat off = MIN(MAX(KKD(@"DockOffset"), 0), 20);
         if (off < 0.5 || e.bottom < 30) return e;
         if (land && !KKB(@"DockLandscape")) return e;
@@ -3718,10 +3720,56 @@ static void KKLayoutInKB(UIView *bdv, BOOL ext) {
     KKAlignToTopRow(tb);
     if (sup.subviews.lastObject != tb) [sup bringSubviewToFront:tb];
 }
+// 2.9.62：圆角旁边的颜色按 App 记住（浅色 / 深色各一个，存在本 App 的偏好里，冷启动也有）
+static CFAbsoluteTime gSettleUntil;
+static UIColor *gGoodHCL, *gGoodHCD;
+static UIColor *KKGoodHC(BOOL dark) {
+    UIColor *c = dark ? gGoodHCD : gGoodHCL;
+    if (c) return c;
+    static BOOL loaded[2];
+    if (loaded[dark]) return nil;
+    loaded[dark] = YES;
+    NSArray *a = [NSUserDefaults.standardUserDefaults arrayForKey:dark ? @"KKHostColorD" : @"KKHostColorL"];
+    if (a.count == 3) c = [UIColor colorWithRed:[a[0] doubleValue] green:[a[1] doubleValue] blue:[a[2] doubleValue] alpha:1];
+    if (dark) gGoodHCD = c; else gGoodHCL = c;
+    return c;
+}
+static void KKSetGoodHC(UIColor *c, BOOL dark) {
+    CGFloat r = 0, g = 0, b = 0, al = 0;
+    if (![c getRed:&r green:&g blue:&b alpha:&al]) return;
+    UIColor *old = KKGoodHC(dark);
+    CGFloat r0 = -1, g0 = -1, b0 = -1, a0 = 0;
+    if (old) [old getRed:&r0 green:&g0 blue:&b0 alpha:&a0];
+    if (dark) gGoodHCD = c; else gGoodHCL = c;
+    if (fabs(r - r0) + fabs(g - g0) + fabs(b - b0) > 0.01)
+        [NSUserDefaults.standardUserDefaults setObject:@[@(r), @(g), @(b)] forKey:dark ? @"KKHostColorD" : @"KKHostColorL"];
+}
+static void KKRetryHC(void) {
+    static CFAbsoluteTime last;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - last < 0.3) return;
+    last = now;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        gPrefsGen++;
+        for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+    });
+}
+// 进入「先用记住的颜色」的一段时间，到点重新取色
+static void KKSettle(double secs) {
+    gSettleUntil = CFAbsoluteTimeGetCurrent() + secs;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((secs + 0.05) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (CFAbsoluteTimeGetCurrent() < gSettleUntil) return;
+        gPrefsGen++;
+        for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+    });
+}
 static void KKLayoutBackdrop(UIView *bdv) {
     UIView *panel = objc_getAssociatedObject(bdv, kKKPanelKey);
     if (KKInCandidateBackdrop(bdv)) {
-        if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
+        if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        // 2.9.62：候选行右边展开箭头那一格自带一块系统灰底（方的，盖住右上圆角）：面板铺到候选栏顶时藏掉；整页候选（很高）照旧
+        CGFloat al = (KKOn() && gPanelUp > 0 && (gStyle26 || gPicTheme || KKB(@"Glass")) && !KKExtKBNow() && bdv.bounds.size.height < 120 && bdv.bounds.size.width < 150) ? 0 : 1;
+        for (UIView *v in bdv.subviews) if (v.alpha != al) v.alpha = al;
         return;
     }
     BOOL inAssist = KKInAssist(bdv);
@@ -3733,6 +3781,13 @@ static void KKLayoutBackdrop(UIView *bdv) {
             CGRect a = [av2 convertRect:av2.bounds toView:nil], m = [bdv convertRect:bdv.bounds toView:nil];
             // 2.9.43：从第三方键盘切回来时这块背景还留着上一个键盘的高度（顶比候选栏高、底对齐）：同样藏掉，不然候选栏上方多一条灰带
             BOOL sameBottom = fabs(CGRectGetMaxY(a) - CGRectGetMaxY(m)) < 1.5 && m.origin.y <= a.origin.y + 1.5 && m.size.height < 400;
+            // 2.9.62：冷启动 / 切回 App 时候选栏还没排好（底边暂时和键盘底对齐），主键盘背景被误当成候选栏的残留背景 → 面板撤掉、
+            // 露出系统直角灰底（弹出全程直角）。包着按键的主键盘背景永远不算；残留带也不会比候选栏高出 150pt 以上
+            if (sameBottom) {
+                UIKeyboardLayoutStar *ls0 = gStar;
+                if (m.size.height > a.size.height + 150) sameBottom = NO;
+                else if (ls0.window == bdv.window) { CGRect sr = [ls0 convertRect:ls0.bounds toView:nil]; if (sr.size.height > 100 && m.origin.y <= sr.origin.y + 1 && CGRectGetMaxY(m) >= CGRectGetMaxY(sr) - 1) sameBottom = NO; }
+            }
             if ((fabs(a.origin.y - m.origin.y) < 1.5 && fabs(a.size.height - m.size.height) < 1.5) || sameBottom) {
                 if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
                 CGFloat al = (gPanelUp > 0 && KKOn()) ? 0 : 1;
@@ -3748,7 +3803,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 2.9.16：切到第三方键盘的那一刻缓存（0.25s）还没更新，会先按系统键盘画一下白色圆角面板 / 宿主底色再撤掉（弹出时闪一块白底）。
     // 这里每次现查，顺便刷新缓存
     BOOL ext = KKExtKBNow();
-    if (ext != gExtKB) { gPrefsGen++; dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; [gAV setNeedsLayout]; }); }
+    if (ext != gExtKB) { gPrefsGen++; if (!ext) KKSettle(0.45); dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; [gAV setNeedsLayout]; }); }
     gExtKB = ext; gExtKBAt = CFAbsoluteTimeGetCurrent();
     if (!inAssist) KKLayoutInKB(bdv, ext);
     BOOL glass = KKOn() && !ext && (KKB(@"Glass") || gStyle26 || gPicTheme);
@@ -3848,7 +3903,10 @@ static void KKLayoutBackdrop(UIView *bdv) {
         st.appAcc = appAcc;
         // 圆角模式：取键盘最上沿左角正后方 App 的颜色，铺到宿主上
         st.hostColor = nil;
-        if (round && bdv.window) {
+        BOOL settling = round && bdv.window && CFAbsoluteTimeGetCurrent() < gSettleUntil && KKGoodHC(dark);
+        if (settling) st.hostColor = KKGoodHC(dark);   // 2.9.62：刚弹出 / 刚切回 / 刚换输入法：App 的栏还没到位，先用这个 App 上次取对的颜色，稳了再取
+        else if (round && bdv.window) {
+            BOOL sampled = NO;
             CGFloat kbTop = CGRectIsEmpty(gKBFrame) ? mine.origin.y : MIN(gKBFrame.origin.y, mine.origin.y);
             // 2.9.35：上面贴着 App 的附件栏（网页的「完成」栏等）：圆角后面用这条栏的颜色，不透出后面的网页（黑白来回变）
             if (accV) st.hostColor = KKPixelOf(accV, CGPointMake(4, MAX(0, accV.bounds.size.height - 3)));
@@ -3871,8 +3929,12 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 CGFloat topEdge = avOK ? MIN(avf.origin.y, mine.origin.y) : mine.origin.y;
                 if (gKBFrame.origin.y < topEdge - 3) st.hostColor = KKPixelOf(bdv.window, [bdv.window convertPoint:CGPointMake(CGRectGetMinX(mine) + 6, topEdge - 2) fromWindow:nil]);
             }
+            sampled = st.hostColor != nil;
+            if (sampled) KKSetGoodHC(st.hostColor, dark);
+            else if (KKGoodHC(dark)) { st.hostColor = KKGoodHC(dark); KKRetryHC(); }   // 2.9.62：取不到不再直接用白底，先用记住的，过一会儿再取
             if (!st.hostColor) st.hostColor = KKSampleBehind(CGPointMake(CGRectGetMinX(mine) + 6, kbTop + 6), bdv.traitCollection);
-            if (!st.hostColor) st.hostColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:bdv.traitCollection];
+            if (!st.hostColor) { st.hostColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:bdv.traitCollection]; KKRetryHC(); }
+            (void)sampled;
         }
     }
     BOOL joined = (tbOn && avOK) || st.appAcc;   // 2.9.42：切换键盘时候选栏（工具栏在里面）还没到位：面板自己切圆角，不先显示直角
@@ -4219,6 +4281,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             KKReloadIfStale();
             gKBAnimating = YES;
+            KKSettle(0.45);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             // 兜底：DidShow 没来也在 0.6s 后恢复
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -4243,7 +4306,13 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
-            if (gExtKB) KKRestoreSystemViews();
+            if (gExtKB) KKRestoreSystemViews(); else KKSettle(0.45);
+            // 2.9.62：切换输入法时整块键盘窗口淡入淡出一下（讯飞 / 系统键盘高度不同，直接换太生硬）
+            if (KKOn()) {
+                UIWindow *kw = nil;
+                for (UIView *b in gBackdrops.allObjects) if (b.window) { kw = b.window; break; }
+                if (kw) { CATransition *t = [CATransition animation]; t.type = kCATransitionFade; t.duration = 0.18; [kw.layer addAnimation:t forKey:@"kkSwitchFade"]; }
+            }
             for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
             [gAV setNeedsLayout];
             KKNoteToolbarShowing();
@@ -4251,6 +4320,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         // 2.9.52：从别的 App 切回来：取色缓存作废，等画面恢复后重新取（不然圆角旁边一直是切回那一下取到的黑 / 暗色）
         [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            KKSettle(0.5);
             for (NSNumber *dl in @[@0.05, @0.4]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dl.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 gPrefsGen++;
                 for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
