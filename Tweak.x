@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.3"
+#define KKVERSION @"2.10.4"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3551,7 +3551,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             if (gr) {
                 c = KKMix(gr[0], gr[1], 0.5);
                 g = KKKeyGradient(c);
-                if (g) objc_setAssociatedObject(g, kKKGrad2Key, gr, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                // 2.10.4：不再挂两色渐变（2.10.3 返回两色 CGGradient → 系统键缓存 malloc 堆损坏闪退，.ips 证实）
                 tag = [NSString stringWithFormat:@"g%@%@", KKRGBAString(gr[0]), KKRGBAString(gr[1])]; pic = g != nil;
             } else if (c) { g = KKKeyGradient(c); tag = KKRGBAString(c); pic = YES; }
             // 字色（2.9.7）：开了键盘配色且给当前浅/深外观设了字符键 / 功能键文字颜色 → 用用户字色；
@@ -3570,8 +3570,8 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
         // 2.9.98：系统蓝回车（前往 / 搜索 / 发送）：渐变对象保持系统的（带颜色名 → 位图按 RGB），只打标记，
         // 画渐变时（_drawLinearGradient 钩子）改填方案强调色
-        if (blue && (colors || gPicTheme)) {
-            UIColor *ac = gPicTheme ? KKPicAccent() : KKHexColor(KKS(light ? @"AccentL" : @"AccentD"));
+        if (blue && colors && !gPicTheme) {
+            UIColor *ac = KKHexColor(KKS(light ? @"AccentL" : @"AccentD"));
             if (ac) {
                 if (t.backgroundGradient) objc_setAssociatedObject(t.backgroundGradient, kKKAccentKey, ac, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 if ([t respondsToSelector:@selector(layeredBackgroundGradient)] && t.layeredBackgroundGradient)
@@ -3751,7 +3751,7 @@ static CGGradientRef KKAccentCGGradient(UIColor *c) {
 - (CGGradientRef)CGGradient {
     // 2.9.99：挂了方案强调色的系统蓝回车渐变：位图格式已按系统蓝探测成 RGB，这里直接给强调色的渐变
     UIColor *ac = objc_getAssociatedObject(self, kKKAccentKey);
-    if (ac) { CGGradientRef ag = gPicTheme ? KKTwoCGGradient(KKMix(ac, UIColor.whiteColor, 0.2), KKMix(ac, UIColor.blackColor, 0.2)) : KKAccentCGGradient(ac); if (ag) return ag; }
+    if (ac) { CGGradientRef ag = KKAccentCGGradient(ac); if (ag) return ag; }
     if (object_getClass(self) == objc_getClass("UIKBGradient") && KKGradientNameless(self)) return KKFallbackCGGradient();
     return %orig;
 }
@@ -3767,7 +3767,7 @@ static CGGradientRef KKAccentCGGradient(UIColor *c) {
 - (BOOL)usesRGBColors { return YES; }
 - (CGGradientRef)CGGradient {
     NSArray *g2 = objc_getAssociatedObject(self, kKKGrad2Key);
-    if (g2.count == 2 && gPicTheme) { CGGradientRef gg = KKTwoCGGradient(g2[0], g2[1]); if (gg) return gg; }
+    (void)g2;
     if (gIvColor && !object_getIvar(self, gIvColor)) {
         if (KKGradientNameless(self)) return KKFallbackCGGradient();
     }
