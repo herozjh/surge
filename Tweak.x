@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.17"
+#define KKVERSION @"2.10.18"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1246,7 +1246,7 @@ static UIColor *KKPicAccent(void) { return gPicAccOK ? [UIColor colorWithRed:gPi
 static NSArray *KKPicKeyGrad(BOOL func) {
     UIColor *ac = KKPicAccent(); if (!ac) return nil;
     UIColor *W = UIColor.whiteColor, *K = UIColor.blackColor;
-    if (func) return @[KKMix(ac, W, gPicDark ? 0.10 : 0.18), KKMix(ac, K, gPicDark ? 0.25 : 0.12)];   // 用户确认要预览图左列：功能键深一档
+    (void)func; (void)K;   // 2.10.18：用户（IMG_3468–3471）要功能键 / 回车和中间字母键同一种浅色渐变   // 用户确认要预览图左列：功能键深一档
     return gPicDark ? @[KKMix(ac, W, 0.10), KKMix(ac, K, 0.40)] : @[KKMix(ac, W, 0.80), KKMix(ac, W, 0.70)];
 }
 static UIColor *KKPicCharFg(void) { UIColor *ac = KKPicAccent(); return (gPicDark || !ac) ? UIColor.whiteColor : KKMix(ac, UIColor.blackColor, 0.70); }
@@ -3566,7 +3566,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         // 自定义配色里，中文键盘的空格按功能键配色；iOS 26 默认色里空格永远同字母键
         BOOL func = cls == 1 || (space && KKIsFuncKey(@"space", key, kp));
         BOOL ret = [kid isEqualToString:@"return"];
-        BOOL blue = ret && (((gStyle26 || gPicTheme) && KKTraitsBlue(t, light)) || (gPicTheme && KKPicAccent() != nil));   // 2.10.16：画面主题所有回车（换行/前往）都用主色
+        BOOL blue = ret && !gPicTheme && gStyle26 && KKTraitsBlue(t, light);   // 2.10.18：画面主题回车也走字母键同款（用户要）   // 2.10.16：画面主题所有回车（换行/前往）都用主色
         UIKBGradient *g = nil; NSString *fg = nil; BOOL pic = NO; NSString *tag = @"";
         if (gPicTheme && !blue) {   /* 2.10.8 诊断：恢复彩色键以复现灰度 */   // 2.10.7：用户要画面主题按键像默认（白 / 深色 #3E3E40）：彩色键会被画进灰度位图变灰（IMG_3463）
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
@@ -3585,7 +3585,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             if (pic) {
                 UIColor *uf = colors ? KKHexColor(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD])) : nil;
                 if (uf) fg = KKRGBAString(uf);
-                else if (gr) fg = KKRGBAString(cls == 1 ? UIColor.whiteColor : KKPicCharFg());
+                else if (gr) fg = KKRGBAString(KKPicCharFg());
                 else if (!ret || gPicDark) fg = gPicDark ? @"rgba(255,255,255,1.000000)" : @"rgba(20,20,22,1.000000)";
                 if (fg) tag = [tag stringByAppendingFormat:@"f%@", fg];   // 字色进缓存 key，改字色就重画
             }
