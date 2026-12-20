@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.93"
+#define KKVERSION @"2.9.94"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2846,13 +2846,13 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         box.globeBG.hidden = NO;
         box.globeBG.frame = CGRectMake(round(cx(0) - bw / 2), round(cy - bh / 2), bw, bh);
         k = 1;
-        globe.tintColor = KKPillColors()[1];   // 2.9.78：地球图标和按钮图标同色（黑）
+        globe.tintColor = KKB(@"ToolColorIcons") ? KKRGB(0x5B8DEF) : KKPillColors()[1];   // 2.9.94：开「彩色图标」时地球也上彩色
     } else box.globeBG.hidden = YES;
     if (mOn) {
         box.micBG = KKDockBG(dock, box.micBG);
         box.micBG.hidden = NO;
         box.micBG.frame = CGRectMake(round(cx(N - 1) - bw / 2), round(cy - bh / 2), bw, bh);
-        mic.tintColor = KKPillColors()[1];
+        mic.tintColor = KKB(@"ToolColorIcons") ? KKRGB(0xD9667B) : KKPillColors()[1];   // 2.9.94：右下角系统按钮同上
     } else box.micBG.hidden = YES;
     if (!slotsItems) { box.hidden = YES; return; }
     box.hidden = NO;
