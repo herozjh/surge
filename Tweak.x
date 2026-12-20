@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.27"
+#define KKVERSION @"2.9.28"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3525,7 +3525,8 @@ static void KKAlignToTopRow(KKToolbar *tb) {
         [row sortUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) { return a.CGRectValue.origin.x < b.CGRectValue.origin.x ? NSOrderedAscending : NSOrderedDescending; }];
         if (row.count >= 3 && row.count <= 14) {
             cols = [NSMutableArray array];
-            for (NSValue *v in row) { CGRect r = [ls convertRect:v.CGRectValue toView:tb]; [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
+            // 2.9.28：键的 frame 是整格（含键间空隙），往里缩 3pt 才是看得见的键，按钮之间留出和按键一样的空隙
+            for (NSValue *v in row) { CGRect r = [ls convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, 3, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
         }
     } @catch (NSException *e) {}
     if (![cols isEqualToArray:tb.cols ?: @[]] && !(cols == nil && tb.cols == nil)) { tb.cols = cols; tb.builtGen = -1; [tb setNeedsLayout]; }
