@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.65"
+#define KKVERSION @"2.9.66"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3820,6 +3820,10 @@ static void KKSettle(double secs) {
 }
 static void KKLayoutBackdrop(UIView *bdv) {
     UIView *panel = objc_getAssociatedObject(bdv, kKKPanelKey);
+    // 2.9.66：每块背景一开始就登记。候选栏宿主级系统背景（0,476 390x77）以前总在下面提前返回、从没进 gBackdrops，
+    // 冷启动它先排版（那时面板还没铺上来 → 不藏），之后主键盘想顺手藏它也找不到 → 一直不透明、方方正正盖住圆角（diag 证实 a=1）
+    if (!gBackdrops) gBackdrops = [NSHashTable weakObjectsHashTable];
+    [gBackdrops addObject:bdv];
     if (KKInCandidateBackdrop(bdv)) {
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         // 2.9.62：候选行右边展开箭头那一格自带一块系统灰底（方的，盖住右上圆角）：面板铺到候选栏顶时藏掉；整页候选（很高）照旧
@@ -4259,7 +4263,8 @@ static void KKDiagDump(NSString *bid) {
                 [d appendFormat:@"\n键 %@ frame %@ padded %@ shape.frame %@ shape.padded %@ → cell %.1f vis %.1f insetX %.1f\n", k0.name, NSStringFromCGRect(k0.frame), NSStringFromCGRect(KKRectOf(k0, @selector(paddedFrame))), NSStringFromCGRect(KKRectOf(sh, @selector(frame))), NSStringFromCGRect(KKRectOf(sh, @selector(paddedFrame))), gKeyCellH, gKeyVisH, gKeyVisInsetX];
             } @catch (NSException *e) {}
             [d appendFormat:@"\n面板: %@\n", gDiagBD];
-            if (gDiagTL.count) { [d appendString:@"\n时间线:\n"]; [d appendString:[gDiagTL componentsJoinedByString:@"\n"]]; gDiagTLDone = YES; }
+            [d appendFormat:@"\n时间线(%lu):\n", (unsigned long)gDiagTL.count];
+            if (gDiagTL.count) { [d appendString:[gDiagTL componentsJoinedByString:@"\n"]]; gDiagTLDone = YES; }
             if (gUnsandboxed) [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
             else UIPasteboard.generalPasteboard.string = d;
         } @catch (NSException *e) {}
@@ -4342,7 +4347,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             KKReloadIfStale();
             gKBAnimating = YES;
-            if (gDiagT0 <= 0) gDiagT0 = CFAbsoluteTimeGetCurrent();
+            if (!gDiagTLDone) { gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; KKTL(@"WillShow"); }
             KKSettle(0.45);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             // 兜底：DidShow 没来也在 0.6s 后恢复
