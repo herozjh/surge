@@ -177,9 +177,8 @@ static inline NSString *KKDirTitle(NSString *d) {
 
 // 图片主题：@[值, 名称, 文件名(themes/*.jpg), 深色图(白字)]；200 = 自定义背景图（深浅按图片亮度判断）
 static inline NSArray *KKPicThemes(void) {
-    return @[@[@101, @"星空", @"stars", @YES], @[@102, @"樱花", @"sakura", @NO], @[@103, @"海浪", @"waves", @NO],
-             @[@104, @"极光", @"aurora", @YES], @[@105, @"森林", @"forest", @YES], @[@106, @"晚霞", @"sunset", @NO],
-             // 2.9.79：淡蓝奶油 + 偏男生 + 极简
+    // 2.10.2：用户要求删掉星空/樱花/海浪/极光/森林/晚霞（101–106），存的旧值按默认处理
+    return @[// 2.9.79：淡蓝奶油 + 偏男生 + 极简
              @[@107, @"淡蓝奶油", @"bluecream", @NO], @[@108, @"石板灰蓝", @"slate", @YES], @[@109, @"石墨等高线", @"topo", @YES],
              @[@110, @"星月海军蓝", @"starnavy", @YES], @[@111, @"抹茶青海波", @"seigaiha", @YES], @[@112, @"深海", @"ocean", @YES],
              @[@113, @"极简白", @"plainlight", @NO], @[@114, @"极简黑", @"plaindark", @YES]];
