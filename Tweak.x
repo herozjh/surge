@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.4"
+#define KKVERSION @"2.10.5"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3547,7 +3547,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
-            NSArray *gr = KKPicKeyGrad(cls == 1);   // 2.10.3：奶油渐变（空格同字母键）
+            NSArray *gr = nil; (void)KKPicKeyGrad;   // 2.10.5：二分闪退——按键配色先回到 2.10.2（只留主色层 / 工具栏主色）
             if (gr) {
                 c = KKMix(gr[0], gr[1], 0.5);
                 g = KKKeyGradient(c);
