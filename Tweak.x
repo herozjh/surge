@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.11"
+#define KKVERSION @"2.10.12"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3921,6 +3921,28 @@ static void KKFDSchedule(void) {
                 [d appendFormat:@"fmt%lld kind=%d bpp=%zu ", v, KKCtxKind(c), c ? CGBitmapContextGetBitsPerPixel(c) : 0];
             }
             [d appendString:@"\n"];
+        } @catch (NSException *e) {}
+        @try {   // 2.10.12：屏幕上键盘各层的位图颜色类型 / 合成滤镜（找颜色在哪一步变灰）
+            UIView *root = (UIView *)gStar;
+            __block int n = 0;
+            __block void (^walk)(CALayer *, int);
+            void (^impl)(CALayer *, int) = ^(CALayer *l, int dep) {
+                if (n > 60 || dep > 14) return;
+                id ct = l.contents; NSString *info = nil;
+                if (ct && CFGetTypeID((__bridge CFTypeRef)ct) == CGImageGetTypeID()) {
+                    CGImageRef im = (__bridge CGImageRef)ct; CGColorSpaceRef cs = CGImageGetColorSpace(im);
+                    info = [NSString stringWithFormat:@"img %zux%zu model=%d bpp=%zu", CGImageGetWidth(im), CGImageGetHeight(im), cs ? (int)CGColorSpaceGetModel(cs) : -1, CGImageGetBitsPerPixel(im)];
+                } else if (ct) info = [NSString stringWithFormat:@"contents=%@", NSStringFromClass([ct class])];
+                id cf = l.compositingFilter;
+                if (info || cf || l.filters.count || l.mask) {
+                    n++;
+                    [d appendFormat:@"%d %@ %.0fx%.0f %@%@%@%@ op%.2f\n", dep, NSStringFromClass(l.delegate ? [(id)l.delegate class] : l.class), l.bounds.size.width, l.bounds.size.height, info ?: @"", cf ? [NSString stringWithFormat:@" cf=%@", cf] : @"", l.filters.count ? [NSString stringWithFormat:@" filters=%@", [l.filters valueForKey:@"name"]] : @"", l.mask ? @" mask" : @"", l.opacity];
+                }
+                for (CALayer *c in l.sublayers) walk(c, dep + 1);
+            };
+            walk = impl;
+            if (root) impl(root.layer, 0); else [d appendString:@"no star\n"];
+            walk = nil;
         } @catch (NSException *e) {}
         @synchronized (gFDLock) { for (NSString *k in [gFD.allKeys sortedArrayUsingSelector:@selector(compare:)]) [d appendFormat:@"%@=%@\n", k, gFD[k]]; }
         UIPasteboard.generalPasteboard.string = d;
