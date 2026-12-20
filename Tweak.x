@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.62"
+#define KKVERSION @"2.9.63"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2003,6 +2003,26 @@ static void KKLayoutShared(UIView *av) {
     [av bringSubviewToFront:tb];
     KKAlignToTopRow(tb);
 }
+// 2.9.63：圆角时第一个候选的高亮框会戳出左上圆角：候选行（候选栏里的横向滚动列表）左边内缩 8pt
+static void KKInsetCandRow(UIView *v, int depth, BOOL inCand) {
+    if (depth > 10) return;
+    for (UIView *c in v.subviews) {
+        if ([c isKindOfClass:KKToolbar.class]) continue;
+        BOOL ic = inCand || [NSStringFromClass(c.class) containsString:@"Candidate"];
+        if (ic && [c isKindOfClass:UIScrollView.class] && c.bounds.size.height < 90 && c.bounds.size.width > 150) {
+            UIScrollView *sv = (UIScrollView *)c;
+            CGFloat want = (KKOn() && KKTopRound() && !KKExtKBNow()) ? 8 : 0;
+            UIEdgeInsets e = sv.contentInset;
+            if (fabs(e.left - want) > 0.5) {
+                BOOL atStart = sv.contentOffset.x <= -e.left + 0.5;
+                e.left = want; sv.contentInset = e;
+                if (atStart) sv.contentOffset = CGPointMake(-want, sv.contentOffset.y);
+            }
+            continue;
+        }
+        KKInsetCandRow(c, depth + 1, ic);
+    }
+}
 // 2.9.27：候选栏里系统画的分隔横线（拼音行和候选行之间、候选行上下沿的 TUICandidateLine）藏掉，整块是一层底
 static void KKHideCandLines(UIView *v, int depth) {
     if (depth > 9) return;
@@ -2023,6 +2043,7 @@ static void KKLayoutEmbedded(UIView *av) {
     }
     gAV = av;
     KKHideCandLines(av, 0);
+    KKInsetCandRow(av, 0, NO);
     KKRoundAssist(av);
     KKAssistBackground(av, [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil);
     if (KKSharedMode()) { KKLayoutShared(av); return; }
