@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.91"
+#define KKVERSION @"2.9.92"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3654,8 +3654,9 @@ static void KKTintBegin(CGContextRef ctx) {
     CGContextSaveGState(ctx);
     CGContextBeginTransparencyLayer(ctx, NULL);
 }
-static void KKTintEnd(CGContextRef ctx, UIColor *c) {
+static void KKTintEnd(CGContextRef ctx, UIColor *c, CGRect r) {
     CGContextSaveGState(ctx);
+    if (!CGRectIsEmpty(r) && !CGRectIsInfinite(r)) CGContextClipToRect(ctx, CGRectInset(r, -3, -3));
     CGContextSetBlendMode(ctx, kCGBlendModeSourceIn);
     CGContextSetFillColorWithColor(ctx, c.CGColor);
     CGContextFillRect(ctx, CGContextGetClipBoundingBox(ctx));
@@ -3721,7 +3722,7 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
     [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     BOOL ok = %orig;
-    KKTintEnd(ctx, c);
+    KKTintEnd(ctx, c, r);
     [(UIKBTextStyle *)st setTextColor:saved];
     return ok;
 }
@@ -3733,20 +3734,17 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
     [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     BOOL ok = %orig;
-    KKTintEnd(ctx, c);
+    KKTintEnd(ctx, c, r);
     [(UIKBTextStyle *)st setTextColor:saved];
     return ok;
 }
 - (void)_drawKeyImage:(id)img inRect:(CGRect)r withStyle:(id)st force1xImages:(BOOL)f1 flipHorizontally:(BOOL)fh {
-    UIColor *c = nil; NSString *orig = nil, *saved = nil;
+    // 2.9.92：图片（含九宫格功能键整块底图）不染色（2.9.91 染成了整块深红，用户截图 IMG_3438），只把名字换回系统原名
+    NSString *orig = nil, *saved = nil; UIColor *c = nil;
     if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
-    CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
-    if (!ctx) { if (c && !KKRendererDetecting(self)) [(UIKBTextStyle *)st setTextColor:orig]; %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return; }
-    [(UIKBTextStyle *)st setTextColor:orig];
-    KKTintBegin(ctx);
+    if (c && !KKRendererDetecting(self)) [(UIKBTextStyle *)st setTextColor:orig];
     %orig;
-    KKTintEnd(ctx, c);
-    [(UIKBTextStyle *)st setTextColor:saved];
+    if (c) [(UIKBTextStyle *)st setTextColor:saved];
 }
 %end
 %end
