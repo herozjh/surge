@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.39"
+#define KKVERSION @"2.9.40"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3656,8 +3656,9 @@ static void KKAlignToTopRow(KKToolbar *tb) {
             UIView *src = kpv ?: ls;
             if (row.count < 8) {
                 // 2.9.35：九宫格不跟自己的 5 个键对齐，按全键盘的 10 列排（键盘面左右各留 4pt，十等分，每格缩 3.5pt）
-                CGFloat W = ls.bounds.size.width, pitch = (W - 8) / 10;
-                for (NSUInteger c = 0; c < 10; c++) { CGRect r = [ls convertRect:CGRectMake(4 + c * pitch, 0, pitch, 10) toView:tb]; r = CGRectInset(r, 3.5, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
+                // 2.9.40：直接按工具栏自己的宽度算（九宫格的 LayoutStar 坐标和全键盘不一样，换算后整排左移贴到屏幕边）
+                CGFloat W = tb.bounds.size.width > 0 ? tb.bounds.size.width : ls.bounds.size.width, pitch = (W - 8) / 10;
+                for (NSUInteger c = 0; c < 10; c++) { CGRect r = CGRectInset(CGRectMake(4 + c * pitch, 0, pitch, 10), 3.5, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
                 row = [NSMutableArray array];
             }
             for (NSValue *v in row) { CGRect r = [src convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, gKeyVisInsetX, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
@@ -3806,6 +3807,11 @@ static void KKLayoutBackdrop(UIView *bdv) {
             CGFloat kbTop = CGRectIsEmpty(gKBFrame) ? mine.origin.y : MIN(gKBFrame.origin.y, mine.origin.y);
             // 2.9.35：上面贴着 App 的附件栏（网页的「完成」栏等）：圆角后面用这条栏的颜色，不透出后面的网页（黑白来回变）
             if (accV) st.hostColor = KKPixelOf(accV, CGPointMake(4, MAX(0, accV.bounds.size.height - 3)));
+            // 2.9.40：网页「完成」栏不一定在宿主里（BFS 找不到）：键盘整体顶边比面板高，就直接取键盘窗口里面板顶上 2pt 那一点画出来的颜色
+            if (!st.hostColor && !CGRectIsEmpty(gKBFrame)) {
+                CGFloat topEdge = avOK ? MIN(avf.origin.y, mine.origin.y) : mine.origin.y;
+                if (gKBFrame.origin.y < topEdge - 3) st.hostColor = KKPixelOf(bdv.window, [bdv.window convertPoint:CGPointMake(CGRectGetMinX(mine) + 6, topEdge - 2) fromWindow:nil]);
+            }
             if (!st.hostColor) st.hostColor = KKSampleBehind(CGPointMake(CGRectGetMinX(mine) + 6, kbTop + 6), bdv.traitCollection);
             if (!st.hostColor) st.hostColor = [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:bdv.traitCollection];
         }
