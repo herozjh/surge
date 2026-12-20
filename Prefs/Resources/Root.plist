@@ -7,6 +7,30 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>通用</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hark.keykit</string>
+			<key>key</key>
+			<string>Enabled</string>
+			<key>kkColor</key>
+			<string>34C759</string>
+			<key>kkRefresh</key>
+			<true/>
+			<key>kkSymbol</key>
+			<string>power</string>
+			<key>label</key>
+			<string>启用 KeyKit</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>按键盘从上到下排列：顶栏、按键、底栏。</string>
 			<key>label</key>
@@ -217,30 +241,6 @@
 			<string>paintpalette.fill</string>
 			<key>label</key>
 			<string>键盘配色</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>通用</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>Enabled</string>
-			<key>kkColor</key>
-			<string>34C759</string>
-			<key>kkRefresh</key>
-			<true/>
-			<key>kkSymbol</key>
-			<string>power</string>
-			<key>label</key>
-			<string>启用 KeyKit</string>
 		</dict>
 		<dict>
 			<key>cell</key>

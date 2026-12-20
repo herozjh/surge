@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.80"
+#define KKVERSION @"2.9.81"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2032,7 +2032,7 @@ static BOOL KKTyping(void) {
     static BOOL wasComp;
     if (KKComposing()) { wasComp = YES; return YES; }
     if (wasComp) { wasComp = NO; gLastKeyAt = 0; }
-    return gLastKeyAt > 0 && CFAbsoluteTimeGetCurrent() - gLastKeyAt < 2.5;
+    return NO;   // 2.9.81：用户要英文 / 九宫格也一样：只有在组字时才让给候选，不再按「刚按过键 2.5 秒」
 }
 static BOOL gLastComposing, gLastExpanded;
 static BOOL gSharedShrinkBroken;   // 共用模式压低候选栏高度失败（打字时没恢复）：本进程不再压

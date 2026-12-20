@@ -45,6 +45,8 @@ def backup(name, extra_footer=''):
 
 # ---------------- 首页 ----------------
 page()
+g('通用')
+sw('Enabled','启用 KeyKit',True,'power','34C759',True)
 g('模块','按键盘从上到下排列：顶栏、按键、底栏。')
 module('顶栏','openToolbar','ToolbarEnabled','menubar.rectangle','7B5CFA')
 module('滑键','openSwipe','SwipeEnabled','hand.draw.fill','3478F6')
@@ -58,8 +60,6 @@ nav('主题','openThemes','photo.on.rectangle.angled','FF375F')
 sld('BgOpacity','背景图不透明度',30,100,100,'circle.lefthalf.filled','FF375F')
 sld('BgBlur','背景图模糊',0,30,0,'aqi.medium','FF375F')
 nav('键盘配色','openColors','paintpalette.fill','FF9500')
-g('通用')
-sw('Enabled','启用 KeyKit',True,'power','34C759',True)
 g('备份','三个模块与外观设置打包成一个文件。导入前会自动备份当前配置。')
 btn('导出全部配置','exportConfig','square.and.arrow.up','3478F6')
 btn('导入全部配置','importConfig','square.and.arrow.down','3478F6')
