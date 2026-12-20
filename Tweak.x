@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.79"
+#define KKVERSION @"2.9.80"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2028,7 +2028,10 @@ static BOOL KKComposing(void) {
 // 2.9.37：「在打字」= 有拼音在组字，或刚按过键（最后一次按键后 2.5 秒内）。一按键就换成候选，停手后回到工具栏
 static CFAbsoluteTime gLastKeyAt;
 static BOOL KKTyping(void) {
-    if (KKComposing()) return YES;
+    // 2.9.80：拼音组字刚结束（删光 / 选了词）就立刻回工具栏，不再等 2.5 秒（删掉最后一个字母后工具栏空一阵）
+    static BOOL wasComp;
+    if (KKComposing()) { wasComp = YES; return YES; }
+    if (wasComp) { wasComp = NO; gLastKeyAt = 0; }
     return gLastKeyAt > 0 && CFAbsoluteTimeGetCurrent() - gLastKeyAt < 2.5;
 }
 static BOOL gLastComposing, gLastExpanded;
