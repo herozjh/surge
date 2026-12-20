@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.92"
+#define KKVERSION @"2.9.93"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3645,10 +3645,14 @@ static CGContextRef KKRendererCtx(id r) {
     // 2.9.90：字是用 NSString / UIImage 画进「当前上下文」的，优先拿当前上下文；颜色探测阶段不换名字（让探测看到我们的颜色）
     if (KKRendererDetecting(r)) return NULL;
     CGContextRef cur = UIGraphicsGetCurrentContext();
-    if (cur) return cur;
-    SEL s = NSSelectorFromString(@"context");
-    if (![r respondsToSelector:s]) return NULL;
-    return ((CGContextRef (*)(id, SEL))objc_msgSend)(r, s);
+    if (!cur) {
+        SEL s = NSSelectorFromString(@"context");
+        if ([r respondsToSelector:s]) cur = ((CGContextRef (*)(id, SEL))objc_msgSend)(r, s);
+    }
+    // 2.9.93：只在彩色（RGB）位图里染色。空格 / 句号 / 九宫格两侧等键画在只有 alpha（可能反相）的遮罩位图里，
+    // 染色会把整个键填满（用户截图 IMG_3442/3444 深红整块）；这些键由系统按探测到的颜色（我们报的字色）上色
+    int k = KKCtxKind(cur);
+    return (k == 2 || k == 4) ? cur : NULL;
 }
 static void KKTintBegin(CGContextRef ctx) {
     CGContextSaveGState(ctx);
