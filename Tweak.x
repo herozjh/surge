@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.5"
+#define KKVERSION @"2.10.6"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3216,6 +3216,12 @@ static UIColor *KKParseRGBA(NSString *s) {
     if (pc.count != 4) return nil;
     return [UIColor colorWithRed:[pc[0] doubleValue] / 255.0 green:[pc[1] doubleValue] / 255.0 blue:[pc[2] doubleValue] / 255.0 alpha:[pc[3] doubleValue]];
 }
+// FNV-1a 64 位（稳定，跨进程同值）
+static unsigned long long KKHash64(NSString *str) {
+    const char *u = str.UTF8String; unsigned long long h = 1469598103934665603ULL;
+    for (; u && *u; u++) { h ^= (unsigned char)*u; h *= 1099511628211ULL; }
+    return h;
+}
 static NSString *KKRGBAString(UIColor *c) {
     CGFloat r = 0, g = 0, b = 0, a = 1;
     [c getRed:&r green:&g blue:&b alpha:&a];
@@ -3547,7 +3553,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
-            NSArray *gr = nil; (void)KKPicKeyGrad;   // 2.10.5：二分闪退——按键配色先回到 2.10.2（只留主色层 / 工具栏主色）
+            NSArray *gr = KKPicKeyGrad(cls == 1);   // 2.10.3 奶油配色（单色；两色渐变钩子 2.10.4 起关闭，待确认不崩后再开）
             if (gr) {
                 c = KKMix(gr[0], gr[1], 0.5);
                 g = KKKeyGradient(c);
@@ -3622,7 +3628,10 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             NSString *hs = t.hashString ?: @"";
             NSRange r = [hs rangeOfString:@"|kk"];
             if (r.location != NSNotFound) hs = [hs substringToIndex:r.location];
-            t.hashString = [NSString stringWithFormat:@"%@|kk%@%d%d%d%@_%@%@", hs, LD, func, space, blue, tag, gLookSig, gPicTheme ? gPicGeo : @""];
+            // 2.10.6：我们的后缀压成固定 16 位十六进制。.ips 全崩在 UIKBCacheToken stringForConstruction 的 malloc：
+            // 2.10.3 让 tag 变长约 25 字符就崩、2.10.2 不崩（用户实测）→ 推断系统拼缓存键时按定长缓冲写，hashString 太长会写越界
+            NSString *sfx = [NSString stringWithFormat:@"%@%d%d%d%@_%@%@", LD, func, space, blue, tag, gLookSig, gPicTheme ? gPicGeo : @""];
+            t.hashString = [NSString stringWithFormat:@"%@|kk%016llx", hs, KKHash64(sfx)];
         }
     } @catch (NSException *e) {}
     }
@@ -3632,7 +3641,8 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
 // 不带的话改了外观、换了版本还会拿到旧图（之前的系统灰键、带阴影的图）
 static NSString *KKSigSuffixed(NSString *k) {
     if (![k isKindOfClass:NSString.class] || !KKOn() || gSafeMode) return k;
-    NSString *suf = [NSString stringWithFormat:@"_%@%@", gLookSig, gPicTheme ? gPicGeo : @""];
+    // 2.10.6：后缀压成定长（缓存键过长疑似让系统写越界，见 hashString 处）
+    NSString *suf = [NSString stringWithFormat:@"_k%016llx", KKHash64([NSString stringWithFormat:@"%@%@", gLookSig, gPicTheme ? gPicGeo : @""])];
     if ([k hasSuffix:suf]) return k;
     return [k stringByAppendingString:suf];
 }
