@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.14"
+#define KKVERSION @"2.10.15"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -143,6 +143,7 @@ static BOOL gPicDark;          // 图片偏暗：按键用深色玻璃 + 白字
 static int gKBLight = -1;      // 键盘渲染看到的浅/深色外观（1 浅 0 深 -1 未知）：图片主题下候选栏被强制深色，工具栏/底栏取用户字色时按这个判断
 static BOOL gPicCustomDark;    // 自定义背景图算出来的深浅
 static NSObject *gPicLock;
+static unsigned long long KKHash64(NSString *str);
 static BOOL KKPicLoad(void);
 static BOOL gFuncGrey;         // 功能键颜色：灰色（旧样式）；默认与字母键相同
 static BOOL gSafeMode;   // 安全模式：不接管长按/滑键触摸、不改按键渲染（排查用）
@@ -219,7 +220,10 @@ static void KKLoadPrefs(void) {
     for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
-    gLookSig = [NSString stringWithFormat:@"kk%lx", (unsigned long)sig.hash];
+    // 2.10.15：带上版本号（换绘制方式后系统磁盘键盘缓存里还是旧灰图，2.10.14 诊断：我们已自己填色但画面不变），
+    // 并用 FNV 代替 -hash（长字符串的 -hash 只看头中尾各一段，中间的设置变了可能不失效）
+    [sig appendString:KKVERSION];
+    gLookSig = [NSString stringWithFormat:@"kk%llx", KKHash64(sig)];
     gDebug = NO;   // 2.9.7：设置页去掉「调试提示」，旧存值一律忽略
     gOn = [m[@"Enabled"] boolValue];
     gStyle26 = gOn && [m[@"Style26"] boolValue];
