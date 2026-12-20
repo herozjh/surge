@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.42"
+#define KKVERSION @"2.9.44"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3609,8 +3609,8 @@ static CGFloat KKTreeKeyCellH(void) {
 }
 static NSString *KKKeyHCacheKey(void) { return [NSString stringWithFormat:@"com.hark.keykit.keycellh.%.0f", UIScreen.mainScreen.bounds.size.width]; }
 static void KKPrimeKeyH(void) {
-    CGFloat h = KKTreeKeyCellH();
-    if (h < 36) h = [[NSUserDefaults standardUserDefaults] doubleForKey:KKKeyHCacheKey()];
+    CGFloat h = [[NSUserDefaults standardUserDefaults] doubleForKey:KKKeyHCacheKey()];   // 2.9.44：先用记下的全键盘尺寸
+    if (h < 36) h = KKTreeKeyCellH();
     if (h >= 36 && h <= 90) {
         gKeyCellH = h;
         if (gKeyGapY < 0) {
@@ -3642,7 +3642,7 @@ static void KKAlignToTopRow(KKToolbar *tb) {
         if (row.count >= 3 && row.count <= 14) {
             cols = [NSMutableArray array];
             // 2.9.28：键的 frame 是整格（含键间空隙），往里缩 3pt 才是看得见的键，按钮之间留出和按键一样的空隙
-            {
+            if (row.count >= 8 || gKeyCellH < 36) {   // 2.9.44：尺寸只按全键盘量（九宫格 / 中英文都用同一套，键盘高度一致）
                 CGFloat oldVis = gKeyVisH, oldGap = gKeyGapY, oldTop = gKeyVisTop;
                 CGFloat ch = KKTreeKeyCellH();   // 顺带算出 gKeyVisH / gKeyVisInsetX / 空隙
                 if (ch >= 36 && ch <= 90 && (fabs(ch - gKeyCellH) > 0.5 || fabs(oldVis - gKeyVisH) > 0.5 || fabs(oldGap - gKeyGapY) > 0.5 || fabs(oldTop - gKeyVisTop) > 0.5)) {
@@ -3708,7 +3708,9 @@ static void KKLayoutBackdrop(UIView *bdv) {
         UIView *av2 = gAV;
         if (av2.window == bdv.window && av2.bounds.size.height > 20) {
             CGRect a = [av2 convertRect:av2.bounds toView:nil], m = [bdv convertRect:bdv.bounds toView:nil];
-            if (fabs(a.origin.y - m.origin.y) < 1.5 && fabs(a.size.height - m.size.height) < 1.5) {
+            // 2.9.43：从第三方键盘切回来时这块背景还留着上一个键盘的高度（顶比候选栏高、底对齐）：同样藏掉，不然候选栏上方多一条灰带
+            BOOL sameBottom = fabs(CGRectGetMaxY(a) - CGRectGetMaxY(m)) < 1.5 && m.origin.y <= a.origin.y + 1.5 && m.size.height < 400;
+            if ((fabs(a.origin.y - m.origin.y) < 1.5 && fabs(a.size.height - m.size.height) < 1.5) || sameBottom) {
                 if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
                 CGFloat al = (gPanelUp > 0 && KKOn()) ? 0 : 1;
                 for (UIView *v in bdv.subviews) if (v.alpha != al) v.alpha = al;
