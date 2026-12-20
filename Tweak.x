@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.37"
+#define KKVERSION @"2.9.38"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3461,7 +3461,7 @@ static UIColor *KKPixelOf(UIView *view, CGPoint lp) {
     if (!view) return nil;
     @try {
         UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
-        fmt.scale = 1; fmt.opaque = YES;
+        fmt.scale = 1; fmt.opaque = NO;   // 2.9.38：不透明格式下画不出来的（模糊栏、远程视图）会变成黑色 → 圆角后面 / 信息输入栏一片黑
         UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1, 1) format:fmt];
         __block BOOL drew = NO;
         UIImage *img = [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
@@ -3471,11 +3471,12 @@ static UIColor *KKPixelOf(UIView *view, CGPoint lp) {
         if (!drew || !img.CGImage) return nil;
         unsigned char px[4] = {0};
         CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-        CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaNoneSkipLast);
+        CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast);
         CGColorSpaceRelease(cs);
         if (!c) return nil;
         CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), img.CGImage);
         CGContextRelease(c);
+        if (px[3] < 235) return nil;   // 半透明 / 没画出来：不用
         return [UIColor colorWithRed:px[0] / 255.0 green:px[1] / 255.0 blue:px[2] / 255.0 alpha:1];
     } @catch (NSException *e) {}
     return nil;
@@ -3491,29 +3492,8 @@ static UIColor *KKSampleBehind(CGPoint screenPt, UITraitCollection *tc) {
         }
     }
     if (!app) return nil;
-    // 2.9.34：先按屏幕上真实画出来的像素取（网页是 WKWebView，没有 backgroundColor，按视图取会取成白色 → 圆角后面黑变白）
-    @try {
-        CGPoint lp = [app convertPoint:screenPt fromWindow:nil];
-        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
-        fmt.scale = 1; fmt.opaque = YES;
-        UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1, 1) format:fmt];
-        __block BOOL drew = NO;
-        UIImage *img = [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-            CGContextTranslateCTM(ctx.CGContext, -lp.x, -lp.y);
-            drew = [app drawViewHierarchyInRect:app.bounds afterScreenUpdates:NO];
-        }];
-        if (drew && img.CGImage) {
-            unsigned char px[4] = {0};
-            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-            CGContextRef c = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaNoneSkipLast);
-            CGColorSpaceRelease(cs);
-            if (c) {
-                CGContextDrawImage(c, CGRectMake(0, 0, 1, 1), img.CGImage);
-                CGContextRelease(c);
-                return [UIColor colorWithRed:px[0] / 255.0 green:px[1] / 255.0 blue:px[2] / 255.0 alpha:1];
-            }
-        }
-    } @catch (NSException *e) {}
+    // 2.9.34：先按屏幕上真实画出来的像素取（网页是 WKWebView，没有 backgroundColor，按视图取会取成白色）
+    { UIColor *pc = KKPixelOf(app, [app convertPoint:screenPt fromWindow:nil]); if (pc) return pc; }
     // 手动往下找最深的可见视图（不调用 App 的 hitTest，避免副作用）
     UIView *v = app;
     for (int depth = 0; depth < 40; depth++) {
