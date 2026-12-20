@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.18"
+#define KKVERSION @"2.10.19"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2500,6 +2500,15 @@ static void KKGridBG(UIView *v) {
     }
     if (v.backgroundColor != dyn) v.backgroundColor = dyn;
 }
+// 2.10.19：展开的候选网格是 TUICandidateGrid（390x261），溢出在 TUICandidateView（高 77）外面（2.10.17 诊断）→ 直接给网格上底
+%group CandGrid2
+%hook TUICandidateGrid
+- (void)layoutSubviews {
+    %orig;
+    @try { KKGridBG((UIView *)self); } @catch (NSException *e) {}
+}
+%end
+%end
 %group CandGrid
 %hook TUICandidateView
 - (void)layoutSubviews {
@@ -5008,6 +5017,8 @@ static void KKKeyboardDidShow(NSString *bid) {
             %init(CandFont);
             Class tcv = objc_getClass("TUICandidateView");
             if (tcv && [tcv isSubclassOfClass:UIView.class]) %init(CandGrid, TUICandidateView = tcv);
+            Class tcg = objc_getClass("TUICandidateGrid");
+            if (tcg && [tcg isSubclassOfClass:UIView.class]) %init(CandGrid2, TUICandidateGrid = tcg);
         }
         NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
         [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
