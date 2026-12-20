@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.0"
+#define KKVERSION @"2.10.1"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2384,8 +2384,21 @@ static void KKUpdateIdle(void) {
 // 2.10.0：候选栏展开成整块候选网格时（用户截图 IMG_3456），网格背景是系统灰，不是配色方案 / iOS 26 的键盘底色。
 // 展开（高 > 150）时：系统的毛玻璃 / 背景层藏掉，底色换成键盘底色；收起时还原。图片主题、第三方键盘不管
 static const void *kKKGridHidKey = &kKKGridHidKey;
+static const void *kKKGridPicKey = &kKKGridPicKey;
 static void KKGridBG(UIView *v) {
-    BOOL want = KKOn() && (gStyle26 || KKB(@"ColorsEnabled")) && !gPicTheme && !KKExtKBNow() && v.bounds.size.height > 150;
+    BOOL pic = gPicTheme && gPicCG;
+    BOOL want = KKOn() && (gStyle26 || KKB(@"ColorsEnabled") || pic) && !KKExtKBNow() && v.bounds.size.height > 150;
+    // 2.10.1：画面主题也一样：网格后面铺同一张背景图（按窗口位置取图的对应部分）
+    UIView *pv = objc_getAssociatedObject(v, kKKGridPicKey);
+    if (!(want && pic)) { if (pv) pv.hidden = YES; }
+    else {
+        if (!pv) { pv = [UIView new]; pv.userInteractionEnabled = NO; pv.layer.contentsGravity = kCAGravityResize; objc_setAssociatedObject(v, kKKGridPicKey, pv, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        if (pv.superview != v) [v insertSubview:pv atIndex:0]; else [v sendSubviewToBack:pv];
+        pv.hidden = NO; pv.frame = v.bounds;
+        if ((__bridge CGImageRef)pv.layer.contents != gPicCG) pv.layer.contents = (__bridge id)gPicCG;
+        pv.alpha = KKPicOpacity();
+        if (v.window) pv.layer.contentsRect = KKPicContentsRect([v convertRect:v.bounds toView:nil]);
+    }
     NSMutableArray *hid = objc_getAssociatedObject(v, kKKGridHidKey);
     if (!want) {
         if (hid) { for (UIView *h in hid) h.hidden = NO; objc_setAssociatedObject(v, kKKGridHidKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); v.backgroundColor = nil; }
@@ -2422,8 +2435,21 @@ static void KKGridBG(UIView *v) {
 - (void)setHighlighted:(BOOL)v { %orig; KKStripCandCell(self); }
 %end
 %hook UILabel
+// 2.10.1：暗色画面主题（星空等）候选栏 / 拼音行的字是深色，看不见（用户截图 IMG_3458）：强制白字
+- (void)setTextColor:(UIColor *)c {
+    if (gPicTheme && gPicDark && KKOn()) {
+        UIWindow *w = self.window;
+        if (w && KKIsKeyboardWindow(w) && self.superview && KKInCandidate(self.superview)) c = UIColor.whiteColor;
+    }
+    %orig(c);
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (gPicTheme && gPicDark && KKOn() && self.window && KKIsKeyboardWindow(self.window) && self.superview && KKInCandidate(self.superview) && ![self.textColor isEqual:UIColor.whiteColor]) self.textColor = UIColor.whiteColor;
+}
 - (void)setText:(NSString *)t {
     %orig;
+    if (gPicTheme && gPicDark && KKOn() && self.window && KKIsKeyboardWindow(self.window) && self.superview && KKInCandidate(self.superview) && ![self.textColor isEqual:UIColor.whiteColor]) self.textColor = UIColor.whiteColor;
     if (!gCandFontOn) return;
     // 先用窗口快速排除：在 App 自己的窗口里的标签直接跳过（绝大多数情况）
     UIWindow *w = self.window;
