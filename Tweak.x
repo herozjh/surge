@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.52"
+#define KKVERSION @"2.9.53"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3827,6 +3827,8 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 { static Class tav2; if (!tav2) tav2 = objc_getClass("TUISystemInputAssistantView"); if (tav2 && [v isKindOfClass:tav2]) continue; }   // 2.9.46：系统候选栏不是 App 的附件栏
                 // 2.9.48：信息等 App 的输入栏画在 App 自己的窗口里，键盘窗口里只是个透明占位：不算附件栏
                 { static Class rph; if (!rph) rph = objc_getClass("_UIRemoteKeyboardPlaceholderView"); if (rph && [v isKindOfClass:rph]) continue; }
+                // 2.9.53：候选栏自己的系统背景（和候选栏一样大、挂在宿主下）也不是 App 的附件栏（冷启动候选栏还没显示时被当成附件栏 → 直角）
+                { static Class ibd; if (!ibd) ibd = objc_getClass("UIKBInputBackdropView"); if (ibd && [v isKindOfClass:ibd]) continue; }
                 if (![bdv isDescendantOfView:v]) {
                     CGRect f = [v convertRect:v.bounds toView:nil];
                     if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; st.accTop = f.origin.y; accV = v; break; }
@@ -4236,6 +4238,11 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         [nc addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBAnimating = NO;
+            // 2.9.53：冷启动时候选栏淡入晚于键盘背景排版：弹出后再补两次重排
+            for (NSNumber *dl in @[@0.3, @0.9]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dl.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                gPrefsGen++;
+                for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
+            });
             for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
             KKKeyboardDidShow(bid);
         }];
