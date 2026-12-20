@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.13"
+#define KKVERSION @"2.10.14"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3575,14 +3575,16 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             g = st[@"g"]; fg = st[@"fg"];
         }
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
-        // 2.9.98：系统蓝回车（前往 / 搜索 / 发送）：渐变对象保持系统的（带颜色名 → 位图按 RGB），只打标记，
-        // 画渐变时（_drawLinearGradient 钩子）改填方案强调色
-        if (blue && colors && !gPicTheme) {
-            UIColor *ac = KKHexColor(KKS(light ? @"AccentL" : @"AccentD"));
-            if (ac) {
-                if (t.backgroundGradient) objc_setAssociatedObject(t.backgroundGradient, kKKAccentKey, ac, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                if ([t respondsToSelector:@selector(layeredBackgroundGradient)] && t.layeredBackgroundGradient)
-                    objc_setAssociatedObject(t.layeredBackgroundGradient, kKKAccentKey, ac, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // 2.10.14：蓝色回车（前往 / 搜索 / 发送 / 确定）：换成我们的颜色渐变（主色 / 方案强调色），由 _drawLinearGradient 钩子自己填色。
+        // 以前换了变灰（2.9.5–2.9.7）、只打标记不生效（2.9.98）——同一个原因：系统画 UIKBColorGradient 只画亮度（2.10.12 诊断）
+        if (blue) {
+            UIColor *ac = gPicTheme ? KKPicAccent() : (colors ? KKHexColor(KKS(light ? @"AccentL" : @"AccentD")) : nil);
+            UIKBGradient *ag = ac ? KKKeyGradient(ac) : nil;
+            if (ag) {
+                if (gPicTheme) objc_setAssociatedObject(ag, kKKGrad2Key, @[KKMix(ac, UIColor.whiteColor, 0.15), KKMix(ac, UIColor.blackColor, 0.15)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                KKColorTraitsOne(t, ag);
+                fg = @"rgba(255,255,255,1.000000)";
+                tag = [tag stringByAppendingFormat:@"acc%@", KKRGBAString(ac)];
             }
         }
         if (fg) {
