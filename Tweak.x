@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.25"
+#define KKVERSION @"2.9.26"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3668,6 +3668,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 2.9.18：一层背景。候选栏 / 工具栏那一行就贴在面板正上方时，面板直接往上铺到它的顶边，候选栏自己不再有底；
     // 圆角只切在这一层的顶上（不再分别切候选栏、面板，也不再在宿主上加遮罩）
     CGFloat up = 0;
+    BOOL mainKB = NO;
     {
         UIView *av2 = gAV;
         // 候选展开成整页时候选栏盖在按键上（很高）：面板同样铺到它的顶，整页候选下面还是这一层，不会再出现第二道圆角
@@ -3679,7 +3680,18 @@ static void KKLayoutBackdrop(UIView *bdv) {
             // 面板要画到键盘视图外面：沿途裁剪的容器放开
             for (UIView *a = bdv; a && a != host && ![a isKindOfClass:UIWindow.class]; a = a.superview) if (a.clipsToBounds) a.clipsToBounds = NO;
         }
-        if (fabs(gPanelUp - up) > 0.5) { gPanelUp = up; UIView *av3 = gAV; dispatch_async(dispatch_get_main_queue(), ^{ [av3 setNeedsLayout]; }); }
+        // 2.9.26：gPanelUp 只由「包着按键的那块」主键盘背景来写。以前每块背景（信息里输入栏等别的 backdrop）都会写，
+        // 最后一个写成 0，候选栏就又自己铺了一块直角底（信息里直角、候选栏颜色和键盘不一样）
+        mainKB = NO;
+        {
+            UIKeyboardLayoutStar *ls = gStar;
+            if (ls.window && ls.window == bdv.window) {
+                CGRect sr = [ls convertRect:ls.bounds toView:nil];
+                mainKB = mine.origin.y <= sr.origin.y + 1 && CGRectGetMaxY(mine) >= CGRectGetMaxY(sr) - 1 && mine.size.height > 120;
+            } else mainKB = mine.size.height > 120;
+        }
+        if (mainKB && fabs(gPanelUp - up) > 0.5) { gPanelUp = up; UIView *av3 = gAV; dispatch_async(dispatch_get_main_queue(), ^{ [av3 setNeedsLayout]; for (UIView *b in gBackdrops.allObjects) [b setNeedsLayout]; }); }
+        if (!mainKB) up = 0;
     }
     // 上抬 10pt 只在键盘上面什么都没有时（上面有网页 Done 栏等就不抬，否则圆角会顶进 Done 栏里）
     BOOL somethingAbove = !CGRectIsEmpty(gKBFrame) && gKBFrame.origin.y < mine.origin.y - 3;
@@ -3705,7 +3717,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 以前面板、候选栏各自切圆角，信息这类 App 里谁在最上判断不一致，就出现一会儿直角一会儿圆角
     // 2.9.14：遮罩切在「包得住最上面那一条」的最近祖先上（网页「完成」栏等不一定在 InputSetHostView 里）；
     // 最上沿也参考系统给的键盘整体顶边 gKBFrame（含 App 附件栏）
-    if (!inAssist) {
+    if (!inAssist && mainKB) {   // 2.9.26：遮罩也只由主键盘背景管（别的背景会把它清掉）
         UIView *tgt = nil; CGFloat topW = mine.origin.y;
         // 2.9.20：面板自己铺到候选栏顶（up>0）时由面板切圆角；没铺上去、上面又接着别的条（信息里的输入栏这类）时，
         // 还是像 2.9.12 那样在宿主上切遮罩（2.9.18 全关掉后信息里变直角）
