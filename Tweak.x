@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.19"
+#define KKVERSION @"2.10.20"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1386,10 +1386,9 @@ static NSArray *KKPillColors(void) {
     NSArray *pg = gPicTheme ? KKPicKeyGrad(NO) : nil;   // 2.10.3：奶油渐变：工具栏按钮同字母键色，图标主色（暗图白）
     if (pg) pic = KKMix(pg[0], pg[1], 0.5);   // 2.10.16：同字母键色（预览左列），图标主色
     UIColor *picFg = pg ? (gPicDark ? UIColor.whiteColor : KKPicAccent()) : nil;
-    if (picFg && !tl) tl = picFg;
-    if (picFg && !td) td = picFg;
+    // 2.10.20：第三方键盘时底栏按钮按默认主题（用户要，IMG_3473）：画面主题色只在系统键盘时用（取色时判断）
     UIColor *bg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (pic) return pic;
+        if (pic && !KKExtKB()) return pic;
         BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
         // iOS 26：工具栏按钮和按键同色（默认白 / 深色 #3E3E40）；功能键选「灰色」时用灰
         if (dk) return fd ?: (s26 ? KKRGB(grey ? 0x2C2C2E : 0x3E3E40) : [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92]);
@@ -1397,7 +1396,9 @@ static NSArray *KKPillColors(void) {
     }];
     UIColor *fg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         // 图片主题：候选栏可能被强制深色，按键盘真实外观选浅/深字色
-        BOOL dk = gPicTheme ? KKPicAppearanceDark(tc) : tc.userInterfaceStyle == UIUserInterfaceStyleDark;
+        BOOL ext = KKExtKB();
+        if (picFg && !ext) return picFg;
+        BOOL dk = (gPicTheme && !ext) ? KKPicAppearanceDark(tc) : tc.userInterfaceStyle == UIUserInterfaceStyleDark;
         return (dk ? td : tl) ?: [KKGlyphColor() resolvedColorWithTraitCollection:tc];
     }];
     cached = @[bg, fg]; gen = gPrefsGen;
@@ -3924,6 +3925,7 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c, CGRect r) {
 // 2.10.8 诊断：画面主题按键被画成灰度——记录每个渲染器：探测到我们颜色没有、建位图前后格式、最终位图类型
 static NSMutableDictionary *gFD; static NSObject *gFDLock; static BOOL gFDScheduled;
 static void KKFD(NSString *k) {
+    return;   // 2.10.20：诊断关闭（用户要求）
     static dispatch_once_t o; dispatch_once(&o, ^{ gFD = [NSMutableDictionary dictionary]; gFDLock = [NSObject new]; });
     @synchronized (gFDLock) { gFD[k] = @([gFD[k] intValue] + 1); }
 }
@@ -3936,6 +3938,7 @@ static long long KKFmtIvar(id r, const char *name) {
     return enc[0] == 'i' ? *(int *)base : *(long long *)base;
 }
 static void KKFDDraw(id r, NSString *what) {
+    return;
     @try {
         CGContextRef cur = UIGraphicsGetCurrentContext();
         KKFD([NSString stringWithFormat:@"draw %@ cur=%d fmt=%lld force=%lld marked=%d", what, KKCtxKind(cur), KKFmtIvar(r, "_contentColorFormat"), KKFmtIvar(r, "_forceColorFormat"), objc_getAssociatedObject(r, kKKHasColorKey) != nil]);
@@ -3958,6 +3961,7 @@ static void KKFDGrid(UIView *v) {
     gFDScheduled = NO; KKFDSchedule();
 }
 static void KKFDSchedule(void) {
+    return;
     if (gFDScheduled || gSB || ![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.mobilesafari"]) return; gFDScheduled = YES;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@ 诊断 %@\nPic=%ld PicDark=%d Colors=%d Force=%d RGBFmt=%lld MonoFmt=%lld\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, (long)gPicTheme, gPicDark, KKB(@"ColorsEnabled"), KKFmtForceWanted(), KKRGBFormat(), gMonoFmt];
