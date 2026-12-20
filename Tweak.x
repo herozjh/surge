@@ -1274,6 +1274,8 @@ static void KKStopHold(void) { [gHoldTimer invalidate]; gHoldTimer = nil; }
 }
 @end
 
+static BOOL KKTextureOn(void);
+static BOOL KKGlassOn(void);
 // 2.9.6：工具栏和底栏共用的图标字号（底栏以前是 18，比工具栏大）
 static CGFloat KKToolGlyph(void) { return KKBtnIcon() - 1; }
 // 上一次工具栏（按键风格、均分）算出来的按钮宽，底栏用同一个宽度；没有工具栏时按一行 10 个、两边 7pt 算
