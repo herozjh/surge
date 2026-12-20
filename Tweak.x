@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.60"
+#define KKVERSION @"2.9.61"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2712,7 +2712,11 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     @try {
         BOOL land = (o == 3 || o == 4);
         // 2.9.21：按键上方模式，键盘顶部多留一行给工具栏（竖屏、系统键盘）
-        if (KKOn() && !gSB && KKInKBMode() && KKB(@"ToolbarEnabled") && !land && !KKExtKBNow()) e.top += KKEmbedH();
+        // 2.9.61：切到讯飞时系统先按「新输入法」问这里，当前输入法还没换过来 → 先按系统键盘多给了一行工具栏高度（高度突然加一下）。
+        // 优先看传进来的输入法本身是不是第三方
+        BOOL mExt = NO;
+        if (m && [m respondsToSelector:@selector(isExtensionInputMode)]) mExt = ((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isExtensionInputMode));
+        if (KKOn() && !gSB && KKInKBMode() && KKB(@"ToolbarEnabled") && !land && !mExt && !KKExtKBNow()) e.top += KKEmbedH();
         if (!KKOn() || !KKB(@"DockEnabled")) return e;
         CGFloat off = MIN(MAX(KKD(@"DockOffset"), 0), 20);
         if (off < 0.5 || e.bottom < 30) return e;
