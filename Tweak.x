@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.9"
+#define KKVERSION @"2.10.10"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1239,7 +1239,7 @@ static UIColor *KKPicAccent(void) { return gPicAccOK ? [UIColor colorWithRed:gPi
 static NSArray *KKPicKeyGrad(BOOL func) {
     UIColor *ac = KKPicAccent(); if (!ac) return nil;
     UIColor *W = UIColor.whiteColor, *K = UIColor.blackColor;
-    (void)func;   // 2.10.9：用户要周围功能键和中间键同色
+    if (func) return @[KKMix(ac, W, gPicDark ? 0.10 : 0.30), KKMix(ac, K, gPicDark ? 0.25 : 0.10)];   // 用户确认要预览图左列：功能键深一档
     return gPicDark ? @[KKMix(ac, W, 0.10), KKMix(ac, K, 0.40)] : @[KKMix(ac, W, 0.85), KKMix(ac, W, 0.65)];
 }
 static UIColor *KKPicCharFg(void) { UIColor *ac = KKPicAccent(); return (gPicDark || !ac) ? UIColor.whiteColor : KKMix(ac, UIColor.blackColor, 0.70); }
@@ -3565,7 +3565,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             if (pic) {
                 UIColor *uf = colors ? KKHexColor(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD])) : nil;
                 if (uf) fg = KKRGBAString(uf);
-                else if (gr) fg = KKRGBAString(KKPicCharFg());
+                else if (gr) fg = KKRGBAString(cls == 1 ? UIColor.whiteColor : KKPicCharFg());
                 else if (!ret || gPicDark) fg = gPicDark ? @"rgba(255,255,255,1.000000)" : @"rgba(20,20,22,1.000000)";
                 if (fg) tag = [tag stringByAppendingFormat:@"f%@", fg];   // 字色进缓存 key，改字色就重画
             }
@@ -3905,7 +3905,7 @@ static long long KKFmtIvar(id r, const char *name) {
     return enc[0] == 'i' ? *(int *)base : *(long long *)base;
 }
 static void KKFDSchedule(void) {
-    if (gFDScheduled) return; gFDScheduled = YES;
+    if (gFDScheduled || gSB) return; gFDScheduled = YES;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@ 诊断 %@\nPic=%ld PicDark=%d Colors=%d Force=%d RGBFmt=%lld MonoFmt=%lld\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, (long)gPicTheme, gPicDark, KKB(@"ColorsEnabled"), KKFmtForceWanted(), KKRGBFormat(), gMonoFmt];
         @synchronized (gFDLock) { for (NSString *k in [gFD.allKeys sortedArrayUsingSelector:@selector(compare:)]) [d appendFormat:@"%@=%@\n", k, gFD[k]]; }
@@ -3966,8 +3966,9 @@ static void KKFDSchedule(void) {
     @try { f1 = KKFmtIvar(self, "_contentColorFormat"); } @catch (NSException *e) {}
     %orig;
     @try {
-        int kind = -1; SEL s = NSSelectorFromString(@"context");
-        if ([self respondsToSelector:s]) kind = KKCtxKind(((CGContextRef (*)(id, SEL))objc_msgSend)(self, s));
+        // 2.10.10：不能调 -context（它内部会再调 ensureContext → 无限递归，2.10.8 闪退）；直接读 _context ivar
+        int kind = -1; Ivar civ = class_getInstanceVariable(object_getClass(self), "_context");
+        if (civ) { const char *e = ivar_getTypeEncoding(civ); if (e && e[0] == '^') kind = KKCtxKind(*(CGContextRef *)((uint8_t *)(__bridge void *)self + ivar_getOffset(civ))); }
         KKFD([NSString stringWithFormat:@"ensure marked=%d fmt %lld->%lld force=%lld kind=%d", marked, f0, f1, ff, kind]);
     } @catch (NSException *e) {}
 }
