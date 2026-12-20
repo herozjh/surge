@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.70"
+#define KKVERSION @"2.9.71"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3858,6 +3858,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     }
     if (inAssist && (gStyle26 || gPicTheme)) {   // 候选栏有我们自己的底（KKAssistBackground），这里不再画
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
+        for (UIView *v in bdv.subviews) if (v.tag == 0x6B6B) v.hidden = YES;   // 2.9.71：圆角外色条也藏（切讯飞时它露在讯飞圆角外，左右上角各一块黑）
         return;
     }
     // 2.9.16：切到第三方键盘的那一刻缓存（0.25s）还没更新，会先按系统键盘画一下白色圆角面板 / 宿主底色再撤掉（弹出时闪一块白底）。
@@ -3872,6 +3873,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     if (!glass && !bg) {
         KKTL([NSString stringWithFormat:@"不画 on%d ext%d", KKOn(), ext]);
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
+        for (UIView *v in bdv.subviews) if (v.tag == 0x6B6B) v.hidden = YES;   // 2.9.71：圆角外色条也藏（切讯飞时它露在讯飞圆角外，左右上角各一块黑）
         objc_setAssociatedObject(bdv, kKKBDStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         KKRestoreSystemViews();   // 关掉外观：改过的圆角、宿主底色都还原
         UIView *mv = gMaskView;   // 2.9.16：顶部圆角遮罩也撤掉
@@ -4257,6 +4259,7 @@ static void KKDiagDump(NSString *bid) {
                     [d appendFormat:@"padding(hooked) t%.0f l%.0f b%.0f r%.0f  EmbedH=%.0f KBFrame=%@\n", e.top, e.left, e.bottom, e.right, KKEmbedH(), NSStringFromCGRect(gKBFrame)];
                 } @catch (NSException *e2) {}
                 UIView *root = gStar.window ?: gAV.window;
+                if (!root) for (UIView *b in gBackdrops.allObjects) if (b.window) { root = b.window; break; }
                 __block NSUInteger lines = 0;
                 __block void (^dump)(UIView *, int);
                 void (^dumpImpl)(UIView *, int) = ^(UIView *v, int dep) {
@@ -4264,7 +4267,8 @@ static void KKDiagDump(NSString *bid) {
                     NSString *cn = NSStringFromClass(v.class);
                     if ([cn hasPrefix:@"UIKBKeyView"] || [cn isEqualToString:@"KKButton"] || [cn hasPrefix:@"UIImageView"] || [cn hasPrefix:@"UILabel"]) return;
                     CGRect r = v.window ? [v convertRect:v.bounds toView:nil] : v.frame;
-                    [d appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@%@%@%@\n", [@"" stringByPaddingToLength:dep * 2 withString:@" " startingAtIndex:0], cn, r.origin.x, r.origin.y, r.size.width, r.size.height, v.hidden ? @" H" : @"", v.clipsToBounds ? @" C" : @"", v.alpha < 0.99 ? [NSString stringWithFormat:@" a%.2f", v.alpha] : @"", v.layer.mask ? @" M" : @""];
+                    CGFloat bw = -1, ba = 0; if (v.backgroundColor) [v.backgroundColor getWhite:&bw alpha:&ba];
+                    [d appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@%@%@%@%@%@\n", [@"" stringByPaddingToLength:dep * 2 withString:@" " startingAtIndex:0], cn, r.origin.x, r.origin.y, r.size.width, r.size.height, v.hidden ? @" H" : @"", v.clipsToBounds ? @" C" : @"", v.alpha < 0.99 ? [NSString stringWithFormat:@" a%.2f", v.alpha] : @"", v.layer.mask ? @" M" : @"", v.layer.cornerRadius > 0.5 ? [NSString stringWithFormat:@" r%.0f", v.layer.cornerRadius] : @"", ba > 0.05 ? [NSString stringWithFormat:@" bg%.2f/%.2f", bw, ba] : @""];
                     lines++;
                     for (UIView *c in v.subviews) dump(c, dep + 1);
                 };
@@ -4280,7 +4284,7 @@ static void KKDiagDump(NSString *bid) {
                 [d appendFormat:@"\n键 %@ frame %@ padded %@ shape.frame %@ shape.padded %@ → cell %.1f vis %.1f insetX %.1f\n", k0.name, NSStringFromCGRect(k0.frame), NSStringFromCGRect(KKRectOf(k0, @selector(paddedFrame))), NSStringFromCGRect(KKRectOf(sh, @selector(frame))), NSStringFromCGRect(KKRectOf(sh, @selector(paddedFrame))), gKeyCellH, gKeyVisH, gKeyVisInsetX];
             } @catch (NSException *e) {}
             [d appendFormat:@"\n面板: %@\n", gDiagBD];
-            [d appendFormat:@"\n时间线(%lu):\n", (unsigned long)gDiagTL.count];
+            [d appendFormat:@"\n%@时间线(%lu):\n", gExtKB ? @"[切第三方后] " : @"", (unsigned long)gDiagTL.count];
             if (gDiagTL.count) { [d appendString:[gDiagTL componentsJoinedByString:@"\n"]]; gDiagTLDone = YES; }
             if (gUnsandboxed) [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
             else UIPasteboard.generalPasteboard.string = d;
@@ -4390,7 +4394,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
-            if (gExtKB) KKRestoreSystemViews(); else KKSettle(0.45);
+            if (gExtKB) { KKRestoreSystemViews(); for (UIView *b in gBackdrops.allObjects) for (UIView *v in b.subviews) if (v.tag == 0x6B6B) v.hidden = YES; } else KKSettle(0.45);
             // 2.9.62：切换输入法时整块键盘窗口淡入淡出一下（讯飞 / 系统键盘高度不同，直接换太生硬）
             if (KKOn()) {
                 UIWindow *kw = nil;
