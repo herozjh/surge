@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.17"
+#define KKVERSION @"2.9.18"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1067,7 +1067,8 @@ static NSString *gPicKey;
 static CGSize gPicSize;
 static uint8_t gPicGrid[32 * 24 * 4];   // 32x24 平均色网格，给按键取色
 static BOOL gPicGridOK;
-static BOOL gKBAnimating;          // 2.9.16：键盘正在弹出（WillShow → DidShow）
+static BOOL gKBAnimating;
+static CGFloat gPanelUp;            // 2.9.18：键盘面板往上铺到候选栏顶的高度（0 = 没铺）
 static __weak UIView *gPicPanel;   // 2.9.13：铺图片的键盘面板（图片区域扩了要让它重排）
 static __weak UIView *gMaskView;   // 2.9.14：切了顶部圆角遮罩的那个视图
 static CGRect gPicU, gPicKB;         // 窗口坐标：图片铺满的区域（候选栏顶到屏幕底）/ 键盘面板（按键）区域
@@ -1785,7 +1786,7 @@ static BOOL KKAVTall(UIView *av) { return av.bounds.size.height > 150; }
 // 候选栏（键盘最上面一块）跟着键盘一起切顶部圆角
 static void KKRoundAssist(UIView *av) {
     // 上面挂着玻璃顶栏（键盘上方模式）时由顶栏负责圆角，候选栏保持直角拼上去；第三方键盘不动
-    if (KKTopRound() && !KKExtKB() && av.bounds.size.height > 1 && !KKAVTall(av) && !(gToolbarShowing && !gToolbarHidden)) {
+    if (KKTopRound() && !KKExtKB() && av.bounds.size.height > 1 && !KKAVTall(av) && !(gToolbarShowing && !gToolbarHidden) && gPanelUp <= 0) {
         KKSaveRadius(av);
         av.layer.cornerRadius = KKTopRadius();
         av.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
@@ -1839,7 +1840,7 @@ static UIView *KKAssistBackground(UIView *av, id bd) {
     ev.hidden = !KKBlurWanted();
     KKStyleGlassTint(tint, av.traitCollection);
     KKPicApply(bg);
-    bg.alpha = 1; bg.hidden = NO;
+    bg.alpha = 1; bg.hidden = gPanelUp > 0;   // 2.9.18：键盘面板已经铺到候选栏底下，候选栏自己不再画底（只留一层）
     return bg;
 }
 
@@ -3560,10 +3561,28 @@ static void KKLayoutBackdrop(UIView *bdv) {
     BOOL joined = tbOn || st.appAcc;
     if (gDebug) gDiagBD = [NSString stringWithFormat:@"面板顶%.0f 键盘顶%.0f 宿主%d 接上%d 圆角%d", mine.origin.y, gKBFrame.origin.y, host != nil, joined, round];
     // iOS 26 风格、上面没有别的行：面板顶边往上抬 10pt，最外侧按键不会戳出圆角
-    CGFloat lift = (!joined && round && gStyle26 && !inAssist) ? 10 : 0;
-    panel.frame = CGRectMake(0, joined ? -1 : -lift, b.size.width, b.size.height + (joined ? 1 : lift) + 40);   // 铺满屏幕宽
+    // 2.9.18：一层背景。候选栏 / 工具栏那一行就贴在面板正上方时，面板直接往上铺到它的顶边，候选栏自己不再有底；
+    // 圆角只切在这一层的顶上（不再分别切候选栏、面板，也不再在宿主上加遮罩）
+    CGFloat up = 0;
+    {
+        UIView *av2 = gAV;
+        if (!inAssist && !ext && bdv.window && av2 && av2.window && !av2.hidden && av2.alpha > 0.05 && av2.bounds.size.height > 20 && !KKAVTall(av2) && ![bdv isDescendantOfView:av2]) {
+            CGRect a2 = [av2 convertRect:av2.bounds toView:nil];
+            if (CGRectGetMaxY(a2) > mine.origin.y - 8 && CGRectGetMaxY(a2) < mine.origin.y + 8 && a2.origin.y < mine.origin.y) up = mine.origin.y - a2.origin.y;
+        }
+        if (up > 0) {
+            // 面板要画到键盘视图外面：沿途裁剪的容器放开
+            for (UIView *a = bdv; a && a != host && ![a isKindOfClass:UIWindow.class]; a = a.superview) if (a.clipsToBounds) a.clipsToBounds = NO;
+        }
+        if (fabs(gPanelUp - up) > 0.5) { gPanelUp = up; UIView *av3 = gAV; dispatch_async(dispatch_get_main_queue(), ^{ [av3 setNeedsLayout]; }); }
+    }
+    // 上抬 10pt 只在键盘上面什么都没有时（上面有网页 Done 栏等就不抬，否则圆角会顶进 Done 栏里）
+    BOOL somethingAbove = !CGRectIsEmpty(gKBFrame) && gKBFrame.origin.y < mine.origin.y - 3;
+    CGFloat lift = (up <= 0 && !joined && !somethingAbove && round && gStyle26 && !inAssist) ? 10 : 0;
+    if (up > 0) panel.frame = CGRectMake(0, -up, b.size.width, b.size.height + up + 40);
+    else panel.frame = CGRectMake(0, joined ? -1 : -lift, b.size.width, b.size.height + (joined ? 1 : lift) + 40);   // 铺满屏幕宽
     panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-    panel.layer.cornerRadius = (joined || !round) ? 0 : KKTopRadius();
+    panel.layer.cornerRadius = !round ? 0 : (up > 0 ? KKTopRadius() : (joined ? 0 : KKTopRadius()));
     if (!round && !inAssist) {
         // 直角：一路往上把祖先视图的圆角去掉（有的系统容器自带圆角，角上会漏出黑底）；原值记下，关掉时还原
         NSMutableString *rd = gDebug ? [NSMutableString string] : nil;
@@ -3583,7 +3602,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 最上沿也参考系统给的键盘整体顶边 gKBFrame（含 App 附件栏）
     if (!inAssist) {
         UIView *tgt = nil; CGFloat topW = mine.origin.y;
-        if (round && joined && bdv.window) {
+        if (NO && round && joined && bdv.window) {   // 2.9.18：不再用宿主遮罩切圆角（一层面板自己切）
             if (st.accTop < topW) topW = st.accTop;
             if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 8 && avf.origin.y < topW) topW = avf.origin.y;
             if (!CGRectIsEmpty(gKBFrame) && gKBFrame.origin.y < topW && mine.origin.y - gKBFrame.origin.y < 160) topW = gKBFrame.origin.y;
