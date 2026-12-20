@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.18"
+#define KKVERSION @"2.9.19"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1452,6 +1452,21 @@ static BOOL KKExtKBNow(void) {
     } @catch (NSException *e) {}
     return ext;
 }
+// 2.9.19：当前是不是九宫格（10 键）输入法：标识里带 Pinyin10 / 10Key / Stroke 一类
+static BOOL KKTenKeyMode(void) {
+    static CFAbsoluteTime at; static BOOL v;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - at < 0.3) return v;
+    at = now; v = NO;
+    @try {
+        Class c = objc_getClass("UIKeyboardInputModeController");
+        id ctl = [c respondsToSelector:@selector(sharedInputModeController)] ? ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInputModeController)) : nil;
+        id m = [ctl respondsToSelector:@selector(currentInputMode)] ? ((id (*)(id, SEL))objc_msgSend)(ctl, @selector(currentInputMode)) : nil;
+        NSString *idf = [m respondsToSelector:@selector(identifier)] ? [m valueForKey:@"identifier"] : nil;
+        if ([idf isKindOfClass:NSString.class]) v = [idf containsString:@"10"] || [idf.lowercaseString containsString:@"tenkey"];
+    } @catch (NSException *e) {}
+    return v;
+}
 static BOOL KKExtKB(void) {
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (now - gExtKBAt > 0.25) { gExtKBAt = now; gExtKB = KKExtKBNow(); }
@@ -2155,7 +2170,8 @@ static void KKUpdateIdle(void) {
         // 共用模式没在打字：候选栏压到工具栏需要的高度（去掉上下空白）；一打字就还原系统高度
         // 2.9.17：恢复压低（2.9.15 不压后九宫格工具栏上方空出一大块）。九宫格「按键整片没了」实际是候选视图里的背景被铺了面板，见 KKInCandidateBackdrop
         gSharedOrigH = h;
-        if (!gSharedShrinkBroken && KKEmbedWanted() && !KKComposing() && !gLastExpanded) {
+        // 2.9.19：九宫格不压（组字时拼音行 + 候选行要两行高，压低后系统改不回来，候选行被挤没）
+        if (!gSharedShrinkBroken && KKEmbedWanted() && !KKComposing() && !gLastExpanded && !KKTenKeyMode()) {
             CGFloat t = KKSharedTargetH();
             if (t >= 30 && h > t + 1) return t;
         }
@@ -3566,9 +3582,10 @@ static void KKLayoutBackdrop(UIView *bdv) {
     CGFloat up = 0;
     {
         UIView *av2 = gAV;
-        if (!inAssist && !ext && bdv.window && av2 && av2.window && !av2.hidden && av2.alpha > 0.05 && av2.bounds.size.height > 20 && !KKAVTall(av2) && ![bdv isDescendantOfView:av2]) {
+        // 候选展开成整页时候选栏盖在按键上（很高）：面板同样铺到它的顶，整页候选下面还是这一层，不会再出现第二道圆角
+        if (!inAssist && !ext && bdv.window && av2 && av2.window && !av2.hidden && av2.alpha > 0.05 && av2.bounds.size.height > 20 && ![bdv isDescendantOfView:av2]) {
             CGRect a2 = [av2 convertRect:av2.bounds toView:nil];
-            if (CGRectGetMaxY(a2) > mine.origin.y - 8 && CGRectGetMaxY(a2) < mine.origin.y + 8 && a2.origin.y < mine.origin.y) up = mine.origin.y - a2.origin.y;
+            if (CGRectGetMaxY(a2) > mine.origin.y - 8 && a2.origin.y < mine.origin.y && mine.origin.y - a2.origin.y < 600) up = mine.origin.y - a2.origin.y;
         }
         if (up > 0) {
             // 面板要画到键盘视图外面：沿途裁剪的容器放开
@@ -3630,7 +3647,8 @@ static void KKLayoutBackdrop(UIView *bdv) {
         }
     }
     // 2.9.17：圆角时宿主不再铺 App 底色（弹出时会先冒一块），改成透明，圆角外面直接透出 App
-    UIColor *hc = round ? UIColor.clearColor : KKSquareHostColor();
+    // 2.9.19：透明会露出系统后面的黑底（圆角外两块黑），还是铺 App 后面的颜色；弹出动画期间不铺（2.9.16）
+    UIColor *hc = round ? st.hostColor : KKSquareHostColor();
     // 2.9.16：键盘弹出动画期间宿主不铺底色——宿主在终点位置不动、内容从下面滑上来，铺了底色就会先冒出一块（圆角）白底
     if (gKBAnimating && round && !inAssist && host) {
         id ob = objc_getAssociatedObject(host, kKKOrigBg);
