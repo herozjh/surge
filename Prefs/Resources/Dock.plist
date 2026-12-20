@@ -54,7 +54,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>每页数量：超过的按钮放到下一页，左右滑动翻页（分页关闭时只显示前几个）。底栏模式：保留系统地球 / 麦克风时，快捷键排在它们中间。</string>
+			<string>每页数量：超过的按钮放到下一页，左右滑动翻页（分页关闭时只显示前几个）。底栏模式：保留系统地球 / 麦克风时，快捷键排在它们中间。底栏位置：0 为原来的位置；往右拖，整个键盘（按键、工具栏、底栏）一起往下移、底部留白变少，改完后键盘会重新弹出一次。</string>
 			<key>label</key>
 			<string>显示</string>
 		</dict>
@@ -172,7 +172,7 @@
 			<key>kkSymbol</key>
 			<string>arrow.down.to.line</string>
 			<key>label</key>
-			<string>底栏下移</string>
+			<string>底栏位置</string>
 		</dict>
 		<dict>
 			<key>cell</key>

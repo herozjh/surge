@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.7"
+#define KKVERSION @"2.9.8"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2346,6 +2346,8 @@ static void KKCollectControls(UIView *v, UIView *skip, NSMutableArray *out) {
 @property (strong) UIView *globeBG, *micBG;   // 2.9.6：系统地球 / 麦克风后面垫的按键风格底块
 @property (strong) NSMutableArray<UIView *> *buttons;
 @property (weak) UIView *globe, *mic;
+@property CGFloat lastCY, lastGX;   // 2.9.8：上次对齐用的系统图标位置（排版后复查用）
+@property NSInteger recheck;
 @end
 @implementation KKDockBox
 @end
@@ -2362,19 +2364,6 @@ static UIView *KKGlyphView(UIView *c) {
         [q addObjectsFromArray:v.subviews];
     }
     return best;
-}
-static CGFloat KKGlyphMidY(UIView *c, UIView *inView) {
-    UIView *best = nil;
-    NSMutableArray *q = [NSMutableArray arrayWithObject:c];
-    NSUInteger i = 0;
-    while (i < q.count && i < 40) {
-        UIView *v = q[i++];
-        if (v != c && !v.hidden && v.bounds.size.width > 4 && v.bounds.size.height > 4 &&
-            (([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image) || v.layer.contents)) { best = v; break; }
-        [q addObjectsFromArray:v.subviews];
-    }
-    UIView *t = best ?: c;
-    return CGRectGetMidY([t convertRect:t.bounds toView:inView]);
 }
 // 底栏图标色：同系统地球/麦克风的灰；图片主题 + 键盘配色设了功能键字色时用用户字色（2.9.7）
 static UIColor *KKDockColor(void) {
@@ -2396,20 +2385,24 @@ static UIView *KKDockBG(UIView *dock, UIView *cur) {
     else [dock sendSubviewToBack:bg];
     return bg;
 }
-// 把系统地球 / 麦克风挪到槽位中心并缩放到和我们的图标一样大（transform，点击区域跟着走）
-static void KKPlaceSysButton(UIView *dock, UIView *btn, CGPoint target, CGFloat dockOff) {
-    btn.transform = CGAffineTransformIdentity;
+// 2.9.8：系统地球 / 麦克风图标在底栏里的真实位置。UIKeyboardDockItemButton（UIButton 子类）自己重写了
+// -imageRectForContentRect:，图标位置由按钮在自己的 layoutSubviews 里算 —— 在底栏 layoutSubviews 里量时按钮可能还没排版，
+// 量到的是旧位置（2.9.6/2.9.7 的块比图标高、图标掉到块下面就是这个原因；再加上 transform 后系统重新 setFrame 位置乱掉）。
+// 现在先让按钮排版完，再按系统自己的 imageRect 量；不再 transform 系统按钮，改为把我们的块对齐到系统图标
+static CGRect KKSysGlyphRect(UIView *btn, UIView *dock) {
+    if (!btn) return CGRectNull;
+    @try {
+        [btn layoutIfNeeded];
+        if ([btn isKindOfClass:UIButton.class]) {
+            UIButton *b = (UIButton *)btn;
+            UIImageView *iv = b.imageView;
+            if (iv.image && !iv.hidden && iv.bounds.size.width > 2 && iv.bounds.size.height > 2) return [iv convertRect:iv.bounds toView:dock];
+            CGRect ir = [b imageRectForContentRect:[b contentRectForBounds:b.bounds]];
+            if (ir.size.width > 2 && ir.size.height > 2) return [b convertRect:ir toView:dock];
+        }
+    } @catch (NSException *e) {}
     UIView *gv = KKGlyphView(btn) ?: btn;
-    CGRect gf = [gv convertRect:gv.bounds toView:dock];
-    CGRect bf = [btn convertRect:btn.bounds toView:dock];
-    CGPoint G = CGPointMake(CGRectGetMidX(bf), CGRectGetMidY(bf)), gc = CGPointMake(CGRectGetMidX(gf), CGRectGetMidY(gf));
-    UIImage *ref = KKOutlineSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular);
-    CGFloat want = ref ? MAX(ref.size.width, ref.size.height) : KKToolGlyph() * 1.2;
-    CGFloat have = MAX(gf.size.width, gf.size.height);
-    CGFloat sc = (gv != btn && have > 4) ? MIN(MAX(want / have, 0.6), 1.2) : 1;
-    CGFloat tx = target.x - G.x - sc * (gc.x - G.x), ty = target.y + dockOff - G.y - sc * (gc.y - G.y);
-    // transform 是在按钮自身坐标系里，按钮的父视图若有缩放这里忽略（系统底栏没有）
-    btn.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(tx, ty));
+    return [gv convertRect:gv.bounds toView:dock];
 }
 static CGFloat KKScreenCornerRadius(void) {
     static CGFloat r = -1;
@@ -2419,12 +2412,19 @@ static CGFloat KKScreenCornerRadius(void) {
     }
     return r;
 }
-static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIView *mic, NSInteger per, CGFloat dockOff) {
+static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIView *mic, NSInteger per) {
     CGFloat W = dock.bounds.size.width;
-    globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity;
     BOOL gOn = globe && !globe.hidden, mOn = mic && !mic.hidden;
+    CGRect gR = gOn ? KKSysGlyphRect(globe, dock) : CGRectNull, mR = mOn ? KKSysGlyphRect(mic, dock) : CGRectNull;
+    if (gOn && CGRectIsNull(gR)) gOn = NO;
+    if (mOn && CGRectIsNull(mR)) mOn = NO;
+    // 整行同一个 y：系统图标的中心（地球优先）；都隐藏时按系统按钮（隐藏的也在原位）量
     CGFloat cy = 22;
-    if (globe) cy = KKGlyphMidY(globe, dock); else if (mic) cy = KKGlyphMidY(mic, dock);
+    if (gOn) cy = CGRectGetMidY(gR);
+    else if (mOn) cy = CGRectGetMidY(mR);
+    else if (globe) cy = CGRectGetMidY(KKSysGlyphRect(globe, dock));
+    else if (mic) cy = CGRectGetMidY(KKSysGlyphRect(mic, dock));
+    box.lastCY = cy; box.lastGX = gOn ? CGRectGetMidX(gR) : -1;
     CGFloat bh = KKBtnH();
     CGFloat def = KKDefaultBtnW(W);
     CGFloat bw = gToolbarBtnW > 0 ? MIN(gToolbarBtnW, def * 1.6) : def;   // 和工具栏按钮同宽
@@ -2432,7 +2432,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     CGFloat side = kKKEdge;
     UIWindow *win = dock.window;
     if (win) {
-        CGRect r = [dock convertRect:CGRectMake(0, cy - bh / 2 + dockOff, W, bh) toView:win];
+        CGRect r = [dock convertRect:CGRectMake(0, cy - bh / 2, W, bh) toView:win];
         CGFloat db = win.bounds.size.height - CGRectGetMaxY(r);
         side = MAX(side, ceil(KKCornerClear(KKScreenCornerRadius() * 1.1, MAX(0, db), 5.5)) + 1);
         CGFloat lx = CGRectGetMinX(r), rx = win.bounds.size.width - CGRectGetMaxX(r);
@@ -2442,35 +2442,46 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     NSUInteger slotsItems = MIN((NSUInteger)MAX(per, 1), MAX(n, (NSUInteger)1));
     if (n == 0) slotsItems = 0;
     NSUInteger N = slotsItems + (gOn ? 1 : 0) + (mOn ? 1 : 0);
-    if (N == 0) { box.hidden = YES; return; }
-    CGFloat span = W - side * 2;
-    if (N * bw + (N - 1) * 6 > span) bw = floor((span - 6 * (N - 1)) / N);
-    // 槽位中心均分：第一个贴左边距、最后一个贴右边距（只有一个时居中）
-    CGFloat pitch = N > 1 ? (span - bw) / (N - 1) : 0;
-    CGFloat (^cx)(NSUInteger) = ^CGFloat(NSUInteger k) { return N > 1 ? side + bw / 2 + k * pitch : W / 2; };
+    if (N == 0) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; return; }
+    // 槽位中心：地球槽 = 系统地球图标中心，麦克风槽 = 系统麦克风图标中心（系统按钮不动，块对齐它们）；
+    // 没有地球 / 麦克风的一端贴两侧边距；中间均分
+    if (N * bw + (N - 1) * 6 > W - side * 2) bw = floor((W - side * 2 - 6 * (N - 1)) / N);
+    CGFloat first = gOn ? CGRectGetMidX(gR) : side + bw / 2;
+    CGFloat last = mOn ? CGRectGetMidX(mR) : W - side - bw / 2;
+    if (N > 1 && last - first < (N - 1) * (bw + 4)) {
+        // 系统图标离得太近放不下：块变窄
+        bw = MAX(20, floor((last - first) / (N - 1)) - 4);
+        if (!gOn) first = side + bw / 2;
+        if (!mOn) last = W - side - bw / 2;
+    }
+    // 地球 / 麦克风贴着屏幕边时，块不出屏
+    if (gOn) bw = MIN(bw, MAX(20, 2 * (first - 2)));
+    if (mOn) bw = MIN(bw, MAX(20, 2 * (W - last - 2)));
+    CGFloat pitch = N > 1 ? (last - first) / (N - 1) : 0;
+    CGFloat (^cx)(NSUInteger) = ^CGFloat(NSUInteger k) {
+        if (N > 1) return first + k * pitch;
+        return gOn ? first : (mOn ? last : W / 2);
+    };
     NSUInteger k = 0;
     if (gOn) {
-        CGPoint c = CGPointMake(cx(0), cy);
         box.globeBG = KKDockBG(dock, box.globeBG);
         box.globeBG.hidden = NO;
-        box.globeBG.frame = CGRectMake(round(c.x - bw / 2), round(cy - bh / 2 + dockOff), bw, bh);
-        KKPlaceSysButton(dock, globe, c, dockOff);
+        box.globeBG.frame = CGRectMake(round(cx(0) - bw / 2), round(cy - bh / 2), bw, bh);
         k = 1;
     } else box.globeBG.hidden = YES;
     if (mOn) {
-        CGPoint c = CGPointMake(cx(N - 1), cy);
         box.micBG = KKDockBG(dock, box.micBG);
         box.micBG.hidden = NO;
-        box.micBG.frame = CGRectMake(round(c.x - bw / 2), round(cy - bh / 2 + dockOff), bw, bh);
-        KKPlaceSysButton(dock, mic, c, dockOff);
+        box.micBG.frame = CGRectMake(round(cx(N - 1) - bw / 2), round(cy - bh / 2), bw, bh);
     } else box.micBG.hidden = YES;
     if (!slotsItems) { box.hidden = YES; return; }
     box.hidden = NO;
     // 自己的按钮放在一个横向分页的盒子里：盒子只盖住自己的槽位，不挡地球 / 麦克风的点击
     CGFloat step = N > 1 ? pitch : bw;
+    if (step < bw) step = bw;
     CGFloat pad = (step - bw) / 2;
     CGFloat boxW = step * slotsItems;
-    box.frame = CGRectMake(round(cx(k) - bw / 2 - pad), round(cy - bh / 2 + dockOff), boxW, bh);
+    box.frame = CGRectMake(round(cx(k) - bw / 2 - pad), round(cy - bh / 2), boxW, bh);
     for (NSUInteger i = 0; i < n; i++) {
         NSUInteger page = i / slotsItems, j = i % slotsItems;
         box.buttons[i].frame = CGRectMake(page * boxW + pad + j * step, 0, bw, bh);
@@ -2483,8 +2494,39 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
 }
 
 %group Dock
+// 2.9.8「底栏位置」：整个键盘下移 = 把系统底部留白（底栏区域）缩短 DockOffset pt。
+// Face ID 机型键盘高度 = 键盘面板 + +[UIKeyboardImpl deviceSpecificPaddingForInterfaceOrientation:inputMode:] 的 bottom（底栏区），
+// Little12 / LittleX / HomeGesture 一类插件都是改这个 bottom 来调底栏区高度。缩短后键盘顶边、按键、工具栏、面板、背景都一起往下，
+// 点击区域就是系统真实布局（不是视觉平移）。只在开了底栏、竖屏（或开了横屏显示）、系统本来就有底栏区（bottom > 30）时生效
+%hook UIKeyboardImpl
++ (UIEdgeInsets)deviceSpecificPaddingForInterfaceOrientation:(long long)o inputMode:(id)m {
+    UIEdgeInsets e = %orig;
+    @try {
+        if (!KKOn() || !KKB(@"DockEnabled")) return e;
+        CGFloat off = MIN(MAX(KKD(@"DockOffset"), 0), 20);
+        if (off < 0.5 || e.bottom < 30) return e;
+        BOOL land = (o == 3 || o == 4);
+        if (land && !KKB(@"DockLandscape")) return e;
+        e.bottom = MAX(e.bottom - off, e.bottom * 0.6);
+    } @catch (NSException *ex) {}
+    return e;
+}
+%end
 %hook UIKeyboardDockView
+// 底栏区缩短后，如果系统底栏视图没跟着变矮而盖住了最下一排按键：底栏空白处的点击不吃掉，交给下面的按键
+- (UIView *)hitTest:(CGPoint)pt withEvent:(UIEvent *)ev {
+    UIView *r = %orig;
+    if (r == self && KKOn() && KKB(@"DockEnabled")) {
+        CGFloat off = MIN(MAX(KKD(@"DockOffset"), 0), 20);
+        if (off >= 0.5 && pt.y < off) return nil;
+    }
+    return r;
+}
 - (void)layoutSubviews {
+    // 2.9.8：系统排版前先把旧版本留下的 transform 清掉（带 transform 时系统 setFrame 会算错位置）
+    KKDockBox *box0 = objc_getAssociatedObject(self, kKKDockKey);
+    if (box0.globe) box0.globe.transform = CGAffineTransformIdentity;
+    if (box0.mic) box0.mic.transform = CGAffineTransformIdentity;
     %orig;
     KKDockBox *box = objc_getAssociatedObject(self, kKKDockKey);
     CGFloat W = self.bounds.size.width;
@@ -2557,23 +2599,38 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     }
     box.globe = globe; box.mic = mic;
     box.hidden = NO;
-    // 底栏整体下移：先把上次的位移清掉再量位置，最后一起往下挪
-    CGFloat dockOff = KKD(@"DockOffset");
+    // 2.9.8：「底栏位置」改为整个键盘下移（缩短系统底栏区，见上面 deviceSpecificPadding），这里不再单独平移底栏；系统按钮也不再 transform
     globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity;
-    if (pillStyle) { KKLayoutDockPills(self, box, globe, mic, per, dockOff); return; }
+    if (pillStyle) {
+        KKLayoutDockPills(self, box, globe, mic, per);
+        // 排版完再复查一次：系统按钮若在本轮之后又被排到别处（图标位置变了），重新对齐（最多连续 3 次，避免来回排版）
+        __weak UIView *ws = self; __weak KKDockBox *wb = box;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIView *d = ws; KKDockBox *b = wb;
+            if (!d || !b || b.hidden || !d.window) return;
+            UIView *g = b.globe, *mc = b.mic;
+            CGFloat cy = -1, gx = -1;
+            if (g && !g.hidden) { CGRect r = KKSysGlyphRect(g, d); cy = CGRectGetMidY(r); gx = CGRectGetMidX(r); }
+            else if (mc && !mc.hidden) cy = CGRectGetMidY(KKSysGlyphRect(mc, d));
+            if (cy < 0) return;
+            if (fabs(cy - b.lastCY) > 1 || (gx >= 0 && fabs(gx - b.lastGX) > 1)) {
+                if (b.recheck++ < 3) [d setNeedsLayout];
+            } else b.recheck = 0;
+        });
+        return;
+    }
     box.globeBG.hidden = YES; box.micBG.hidden = YES;
     CGFloat left = 12, right = W - 12;
     CGFloat cy = 22;
     BOOL haveY = NO;
-    if (globe) { CGRect f = [globe convertRect:globe.bounds toView:self]; if (!globe.hidden) left = CGRectGetMaxX(f) + 4; cy = KKGlyphMidY(globe, self); haveY = YES; }
-    if (mic && !mic.hidden) { CGRect f = [mic convertRect:mic.bounds toView:self]; right = CGRectGetMinX(f) - 4; if (!haveY) cy = KKGlyphMidY(mic, self); }
+    if (globe) { CGRect f = [globe convertRect:globe.bounds toView:self]; if (!globe.hidden) left = CGRectGetMaxX(f) + 4; cy = CGRectGetMidY(KKSysGlyphRect(globe, self)); haveY = YES; }
+    if (mic && !mic.hidden) { CGRect f = [mic convertRect:mic.bounds toView:self]; right = CGRectGetMinX(f) - 4; if (!haveY) cy = CGRectGetMidY(KKSysGlyphRect(mic, self)); }
     CGFloat avail = MAX(0, right - left);
     NSUInteger n = box.buttons.count;
     NSUInteger slots = MIN((NSUInteger)per, MAX(n, (NSUInteger)1));
     CGFloat bw = avail / slots;
     CGFloat h = 40;
-    box.frame = CGRectMake(left, cy - h / 2 + dockOff, avail, h);
-    if (dockOff != 0) { CGAffineTransform t = CGAffineTransformMakeTranslation(0, dockOff); globe.transform = t; mic.transform = t; }
+    box.frame = CGRectMake(left, cy - h / 2, avail, h);
     for (NSUInteger i = 0; i < n; i++) box.buttons[i].frame = CGRectMake(i * bw, 0, bw, h);
     // 分页：每页 per 个，左右滑动翻页
     NSUInteger pages = (n + slots - 1) / slots;
@@ -2761,8 +2818,10 @@ static NSDictionary *KKKeyStyle(BOOL light, BOOL func, BOOL space, BOOL blue) {
     UIColor *base = KKBaseColor(!light);
     UIColor *bg = nil;
     if (blue) {
-        // 蓝色回车：iOS 26 风格给标准系统蓝；其他情况保持系统原样
-        if (gStyle26) bg = light ? KKRGB(0x007AFF) : KKRGB(0x0A84FF);
+        // 2.9.8：蓝色回车不再换成我们的 UIKBColorGradient（无颜色名 → 渲染器颜色探测认不出 → 画进灰度位图 = 灰 #7B7B7B，
+        // 2.9.5/2.9.6/2.9.7 三次真机都是灰）。保留系统自己的带颜色名的蓝色渐变（系统探测得到 → RGB 位图 → 本来就是系统蓝），
+        // 只改圆角 / 去阴影
+        bg = nil;
     } else {
         if (KKB(@"ColorsEnabled")) {
             NSString *LD = light ? @"L" : @"D";
@@ -3077,11 +3136,71 @@ static void KKRedrawKeyplanes(void) {
     return %orig;
 }
 %end
+// 2.9.8：位图颜色格式。iOS 15 UIKBRenderer（class-dump）有 _forceColorFormat / -forceColorFormat: / contentColorFormat /
+// +imageContextWithSize:scale:colorFormat:opaque:invert:，位图格式按颜色探测结果选（灰度 / RGB / 只有 alpha），
+// 也可以由调用方强制。格式枚举值头文件里没有，所以不猜：用系统自己的 +imageContextWithSize:… 各建一个 1x1 位图，
+// 看它的色彩空间（Monochrome / RGB / 无 = 只有 alpha）就知道哪个值是 RGB。每个 App 每个系统版本只探一次，结果存 App 自己的偏好；
+// 探测前写标记，若探测中崩了，下次看到标记就永不再探（不强制，退回系统行为）。
+// 只在图片主题 / 自定义键盘配色时（会有任意 RGB 颜色的无名渐变），对自己建位图的渲染器（context 参数为 NULL）调 forceColorFormat:RGB，
+// 让系统自己的路径（建位图 + 缓存记录格式）保持一致；不替换系统建好的 context，不改 contentColorFormat 的返回值
+static long long gRGBFmt = -2;   // -2 未探测 -1 探测失败
+static NSString *KKFmtDefaultsKey(void) { return [@"KKRGBFmt-" stringByAppendingString:UIDevice.currentDevice.systemVersion ?: @"?"]; }
+static int KKCtxKind(CGContextRef c) {
+    if (!c) return -1;
+    if (CGBitmapContextGetBitsPerPixel(c) == 0) return 0;
+    CGColorSpaceRef cs = CGBitmapContextGetColorSpace(c);
+    if (!cs) return 3;   // 只有 alpha
+    CGColorSpaceModel m = CGColorSpaceGetModel(cs);
+    if (m == kCGColorSpaceModelMonochrome) return 1;
+    if (m == kCGColorSpaceModelRGB) return CGBitmapContextGetBitsPerComponent(c) == 8 ? 2 : 4;
+    return 0;
+}
+static BOOL KKFmtForceWanted(void) {
+    return KKLookActive() && (gPicTheme || KKB(@"ColorsEnabled"));
+}
+static long long KKRGBFormat(void) {
+    if (gRGBFmt != -2) return gRGBFmt;
+    static NSObject *lk; static dispatch_once_t once; dispatch_once(&once, ^{ lk = [NSObject new]; });
+    @synchronized (lk) {
+        if (gRGBFmt != -2) return gRGBFmt;
+        NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+        NSString *k = KKFmtDefaultsKey();
+        id saved = [ud objectForKey:k];
+        if ([saved isKindOfClass:NSNumber.class]) { gRGBFmt = [saved longLongValue]; return gRGBFmt; }
+        if ([ud boolForKey:@"KKFmtProbing"]) { gRGBFmt = -1; return gRGBFmt; }   // 上次探测没跑完（崩了）：不再探
+        Class r = objc_getClass("UIKBRenderer");
+        SEL s = NSSelectorFromString(@"imageContextWithSize:scale:colorFormat:opaque:invert:");
+        if (!r || ![r respondsToSelector:s]) { gRGBFmt = -1; return gRGBFmt; }
+        [ud setBool:YES forKey:@"KKFmtProbing"]; [ud synchronize];
+        long long best = -1, wide = -1;
+        for (long long v = 0; v <= 3; v++) {
+            // 1x1 小位图，故意不释放（不确定该方法返回 +1 还是 +0；漏 4 个 1x1 无所谓，过度释放会崩）
+            CGContextRef c = ((CGContextRef (*)(id, SEL, CGSize, double, long long, BOOL, BOOL))objc_msgSend)(r, s, CGSizeMake(1, 1), 1, v, NO, NO);
+            int kind = KKCtxKind(c);
+            if (kind == 2 && best < 0) best = v;
+            if (kind == 4 && wide < 0) wide = v;
+        }
+        gRGBFmt = best >= 0 ? best : wide;
+        [ud setObject:@(gRGBFmt) forKey:k];
+        [ud removeObjectForKey:@"KKFmtProbing"]; [ud synchronize];
+        return gRGBFmt;
+    }
+}
+%hook UIKBRenderer
+- (id)initWithContext:(CGContextRef)ctx withSize:(CGSize)sz withScale:(double)sc opaque:(BOOL)op renderFlags:(long long)rf assetIdiom:(long long)ai {
+    id r = %orig;
+    if (!r || ctx || !KKFmtForceWanted()) return r;
+    @try {
+        long long f = KKRGBFormat();
+        SEL fs = NSSelectorFromString(@"forceColorFormat:");
+        if (f >= 0 && [r respondsToSelector:fs]) ((void (*)(id, SEL, long long))objc_msgSend)(r, fs, f);
+    } @catch (NSException *e) {}
+    return r;
+}
 // 2.9.6：回车「前往」蓝色被画成灰 #7B7B7B（用户截图取色，= #007AFF 的亮度），2.9.5 钩 usesRGBColors 没用。
 // 根因：UIKBRenderer 先走一遍「颜色探测」（detectColorsForGradient: → 按颜色名 detectColorsForNamedColor:），
 // 按探测到的颜色决定位图格式（灰度 / RGB）。UIKBColorGradient 没有颜色名 → 什么都没探测到 → 灰度位图。
 // 修：探测到 UIKBColorGradient 时把它的 UIColor 也报给渲染器（_addDetectedColor:，系统自己的入口），位图按 RGB 画
-%hook UIKBRenderer
 - (void)detectColorsForGradient:(id)g {
     %orig;
     @try {
@@ -3331,7 +3450,8 @@ static void KKLayoutBackdrop(UIView *bdv) {
 #pragma mark - 初始化
 
 static NSString *gEmbedSig;
-static NSString *KKEmbedSig(void) { return [NSString stringWithFormat:@"%@|%@|%@|%@", KKP(@"ToolbarPos"), KKP(@"ToolbarEnabled"), KKP(@"ToolbarRows"), KKP(@"Enabled")]; }
+// 2.9.8：底栏位置 / 底栏开关 / 横屏显示 也会改键盘高度，变了也要 reload
+static NSString *KKEmbedSig(void) { return [NSString stringWithFormat:@"%@|%@|%@|%@|%@|%@|%@", KKP(@"ToolbarPos"), KKP(@"ToolbarEnabled"), KKP(@"ToolbarRows"), KKP(@"Enabled"), KKP(@"DockOffset"), KKP(@"DockEnabled"), KKP(@"DockLandscape")]; }
 static void KKPrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef ui) {
     NSString *oldLook = gLookSig;
     BOOL fromNotify = (n != NULL);
