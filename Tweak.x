@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.45"
+#define KKVERSION @"2.9.46"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3780,6 +3780,12 @@ static void KKLayoutBackdrop(UIView *bdv) {
     BOOL tbOn = gToolbarShowing && !gToolbarHidden;
     KKBDState *st = objc_getAssociatedObject(bdv, kKKBDStateKey);
     // 候选栏（工具栏共用的那一行）在不在键盘面板正上方：直接看它的位置
+    // 2.9.46：切换键盘后系统换了一个新的候选栏视图、gAV 还指着旧的（不在窗口里）：在宿主里找现在的那个
+    if (host && !(gAV.window)) {
+        static Class tav; if (!tav) tav = objc_getClass("TUISystemInputAssistantView");
+        NSMutableArray *q = [host.subviews mutableCopy]; NSUInteger qi = 0;
+        while (tav && qi < q.count && qi < 80) { UIView *x = q[qi++]; if ([x isKindOfClass:tav] && x.window) { gAV = x; break; } [q addObjectsFromArray:x.subviews]; }
+    }
     UIView *av = gAV;
     BOOL avOK = av && av.window && av.window == bdv.window && !av.hidden && av.alpha > 0.05 && av.bounds.size.height > 20 && ![bdv isDescendantOfView:av];
     CGRect avf = avOK ? [av convertRect:av.bounds toView:nil] : CGRectZero;
@@ -3804,6 +3810,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
             while (i < q.count && i < 200) {
                 UIView *v = q[i++];
                 if (v.hidden || v.alpha < 0.05 || [v isDescendantOfView:bdv]) continue;
+                { static Class tav2; if (!tav2) tav2 = objc_getClass("TUISystemInputAssistantView"); if (tav2 && [v isKindOfClass:tav2]) continue; }   // 2.9.46：系统候选栏不是 App 的附件栏
                 if (![bdv isDescendantOfView:v]) {
                     CGRect f = [v convertRect:v.bounds toView:nil];
                     if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; st.accTop = f.origin.y; accV = v; break; }
