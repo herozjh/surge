@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.89"
+#define KKVERSION @"2.9.90"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3619,7 +3619,16 @@ static long long KKRGBFormat(void) {
         return gRGBFmt;
     }
 }
+static BOOL KKRendererDetecting(id r) {
+    SEL s = NSSelectorFromString(@"colorDetectMode");
+    if (![r respondsToSelector:s]) return NO;
+    return ((BOOL (*)(id, SEL))objc_msgSend)(r, s);
+}
 static CGContextRef KKRendererCtx(id r) {
+    // 2.9.90：字是用 NSString / UIImage 画进「当前上下文」的，优先拿当前上下文；颜色探测阶段不换名字（让探测看到我们的颜色）
+    if (KKRendererDetecting(r)) return NULL;
+    CGContextRef cur = UIGraphicsGetCurrentContext();
+    if (cur) return cur;
     SEL s = NSSelectorFromString(@"context");
     if (![r respondsToSelector:s]) return NULL;
     return ((CGContextRef (*)(id, SEL))objc_msgSend)(r, s);
@@ -3685,7 +3694,7 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
     UIColor *c = nil; NSString *orig = nil, *saved = nil;
     if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
-    if (!ctx) { if (c) [(UIKBTextStyle *)st setTextColor:orig]; BOOL ok = %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return ok; }
+    if (!ctx) { if (c && !KKRendererDetecting(self)) [(UIKBTextStyle *)st setTextColor:orig]; BOOL ok = %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return ok; }
     [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     BOOL ok = %orig;
@@ -3697,7 +3706,7 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
     UIColor *c = nil; NSString *orig = nil, *saved = nil;
     if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
-    if (!ctx) { if (c) [(UIKBTextStyle *)st setTextColor:orig]; BOOL ok = %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return ok; }
+    if (!ctx) { if (c && !KKRendererDetecting(self)) [(UIKBTextStyle *)st setTextColor:orig]; BOOL ok = %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return ok; }
     [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     BOOL ok = %orig;
@@ -3709,7 +3718,7 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
     UIColor *c = nil; NSString *orig = nil, *saved = nil;
     if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
-    if (!ctx) { if (c) [(UIKBTextStyle *)st setTextColor:orig]; %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return; }
+    if (!ctx) { if (c && !KKRendererDetecting(self)) [(UIKBTextStyle *)st setTextColor:orig]; %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return; }
     [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     %orig;
