@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.81"
+#define KKVERSION @"2.9.82"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2032,7 +2032,24 @@ static BOOL KKTyping(void) {
     static BOOL wasComp;
     if (KKComposing()) { wasComp = YES; return YES; }
     if (wasComp) { wasComp = NO; gLastKeyAt = 0; }
-    return NO;   // 2.9.81：用户要英文 / 九宫格也一样：只有在组字时才让给候选，不再按「刚按过键 2.5 秒」
+    // 2.9.82：英文打字照常出联想词（按键后 2.5 秒内），但光标前已经不是字母 / 数字（单词删光了、打了空格）就立刻回工具栏
+    if (!(gLastKeyAt > 0 && CFAbsoluteTimeGetCurrent() - gLastKeyAt < 2.5)) return NO;
+    @try {
+        UIResponder *r = KKInputResponder();
+        if ([r conformsToProtocol:@protocol(UITextInput)]) {
+            id<UITextInput> ti = (id<UITextInput>)r;
+            UITextRange *sel = ti.selectedTextRange;
+            if (sel) {
+                UITextPosition *p0 = [ti positionFromPosition:sel.start offset:-1];
+                if (!p0) return NO;   // 光标在开头：没有在打的词
+                NSString *c = [ti textInRange:[ti textRangeFromPosition:p0 toPosition:sel.start]];
+                if (!c) return YES;   // 取不到（部分网页输入框）：按原来的 2.5 秒
+                if (!c.length) return NO;
+                return [[NSCharacterSet alphanumericCharacterSet] characterIsMember:[c characterAtIndex:0]];
+            }
+        }
+    } @catch (NSException *e) {}
+    return YES;
 }
 static BOOL gLastComposing, gLastExpanded;
 static BOOL gSharedShrinkBroken;   // 共用模式压低候选栏高度失败（打字时没恢复）：本进程不再压
