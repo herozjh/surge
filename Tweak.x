@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.78"
+#define KKVERSION @"2.9.79"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -186,9 +186,26 @@ static void KKLoadPrefs(void) {
     [m addEntriesFromDictionary:d ?: @{}];
     // 密钥不放在常驻设置里：沙盒 App 用到时再单独读（KKSecret）
     if (!gUnsandboxed) for (NSString *k in KKSecretKeys()) [m removeObjectForKey:k];
+    // 2.9.79：配色方案：浅色 / 深色各一套 键盘底 / 字符键底 / 字色 / 功能键底
+    NSInteger cp = [m[@"ColorPreset"] integerValue];
+    if (cp >= 1 && cp <= 8) {
+        NSArray *P = @[
+            @[@"D1D4DB", @"FFFFFF", @"111111", @"ABB0BA", @"1C1C1E", @"4A4A4C", @"F2F2F7", @"2E2E30"],   // 经典
+            @[@"2C2C2E", @"48484A", @"F2F2F7", @"3A3A3C", @"2C2C2E", @"48484A", @"F2F2F7", @"3A3A3C"],   // 午夜
+            @[@"E8DCCB", @"FBF6EE", @"5B4636", @"D9C8B0", @"2E2620", @"4A3E34", @"F1E6D8", @"3A3029"],   // 奶茶
+            @[@"CFE8DF", @"F4FBF8", @"1F5C4A", @"A9D3C4", @"1C2B26", @"2F443C", @"DDEBD9", @"25362F"],   // 薄荷
+            @[@"F4D9DF", @"FFF5F7", @"8A3B52", @"E8BCC6", @"2E2025", @"4A3239", @"F6E3E8", @"3A282E"],   // 樱花
+            @[@"1E2A44", @"2E3D5E", @"E6ECF7", @"263452", @"1E2A44", @"2E3D5E", @"E6ECF7", @"263452"],   // 海军蓝
+            @[@"23302A", @"34463C", @"DDEBD9", @"2B3A32", @"23302A", @"34463C", @"DDEBD9", @"2B3A32"],   // 抹茶
+            @[@"2A2238", @"3E3352", @"EDE5FA", @"342A45", @"2A2238", @"3E3352", @"EDE5FA", @"342A45"]];  // 暮紫
+        NSArray *c = P[cp - 1];
+        m[@"ColorsEnabled"] = @YES;
+        m[@"KbBgL"] = c[0]; m[@"CharBgL"] = c[1]; m[@"CharFgL"] = c[2]; m[@"FuncBgL"] = c[3]; m[@"FuncFgL"] = c[2];
+        m[@"KbBgD"] = c[4]; m[@"CharBgD"] = c[5]; m[@"CharFgD"] = c[6]; m[@"FuncBgD"] = c[7]; m[@"FuncFgD"] = c[6];
+    }
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
-    for (NSString *k in @[@"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
+    for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     gLookSig = [NSString stringWithFormat:@"kk%lx", (unsigned long)sig.hash];
@@ -1408,6 +1425,12 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
         NSArray *pc = KKPillColors();
         b.backgroundColor = pc[0];
         b.tintColor = pc[1];
+        if (KKB(@"ToolColorIcons")) {   // 2.9.79：低饱和彩色图标，按动作固定一种颜色
+            static NSArray *cols; if (!cols) cols = @[KKRGB(0x5B8DEF), KKRGB(0xD9A23B), KKRGB(0x4FA36B), KKRGB(0x8C7AE6), KKRGB(0xD9667B), KKRGB(0x3BA7B5)];
+            NSString *aid = b.actionID ?: @"";
+            NSUInteger hsh = 0; for (NSUInteger i = 0; i < aid.length; i++) hsh = hsh * 31 + [aid characterAtIndex:i];
+            b.tintColor = cols[hsh % cols.count];
+        }
         KKPicGlyphShadow(b);
         [b setTitleColor:b.tintColor forState:UIControlStateNormal];
         KKKeyFace(b);

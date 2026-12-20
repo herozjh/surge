@@ -178,7 +178,11 @@ static inline NSString *KKDirTitle(NSString *d) {
 // 图片主题：@[值, 名称, 文件名(themes/*.jpg), 深色图(白字)]；200 = 自定义背景图（深浅按图片亮度判断）
 static inline NSArray *KKPicThemes(void) {
     return @[@[@101, @"星空", @"stars", @YES], @[@102, @"樱花", @"sakura", @NO], @[@103, @"海浪", @"waves", @NO],
-             @[@104, @"极光", @"aurora", @YES], @[@105, @"森林", @"forest", @YES], @[@106, @"晚霞", @"sunset", @NO]];
+             @[@104, @"极光", @"aurora", @YES], @[@105, @"森林", @"forest", @YES], @[@106, @"晚霞", @"sunset", @NO],
+             // 2.9.79：淡蓝奶油 + 偏男生 + 极简
+             @[@107, @"淡蓝奶油", @"bluecream", @NO], @[@108, @"石板灰蓝", @"slate", @YES], @[@109, @"石墨等高线", @"topo", @YES],
+             @[@110, @"星月海军蓝", @"starnavy", @YES], @[@111, @"抹茶青海波", @"seigaiha", @YES], @[@112, @"深海", @"ocean", @YES],
+             @[@113, @"极简白", @"plainlight", @NO], @[@114, @"极简黑", @"plaindark", @YES]];
 }
 static inline NSDictionary *KKDefaults(void) {
     static NSDictionary *d;
@@ -197,7 +201,9 @@ static inline NSDictionary *KKDefaults(void) {
             @"GlassMenu": @YES,
             @"TextureKeys": @NO,
             @"ColorsEnabled": @NO,
-            @"Theme": @0,                  // 0 默认（iOS 26 风格无图）101~106 图片主题 200 自定义背景图；旧版纯色主题 1~10 一律当 0
+            @"ColorPreset": @0,            // 2.9.79：配色方案 0 自定义 1~8 内置（覆盖下面的自定义颜色）
+            @"ToolColorIcons": @NO,        // 2.9.79：工具栏 / 底栏图标彩色
+            @"Theme": @0,                  // 0 默认（iOS 26 风格无图）101~114 图片主题 200 自定义背景图；旧版纯色主题 1~10 一律当 0
             @"FuncKeyColor": @0,           // 功能键颜色 0 与字母键相同（iOS 26） 1 灰色（旧样式）
             @"Style26Blur": @YES,          // iOS 26 风格：键盘底用毛玻璃（降低透明度 / 安全模式时自动不透明）
             @"BgOpacity": @100,            // 背景图不透明度（%）
