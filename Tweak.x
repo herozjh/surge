@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.26"
+#define KKVERSION @"2.9.27"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1975,8 +1975,18 @@ static void KKLayoutShared(UIView *av) {
     tb.frame = CGRectMake(0, H - th, W, th);
     [av bringSubviewToFront:tb];
 }
+// 2.9.27：候选栏里系统画的分隔横线（拼音行和候选行之间、候选行上下沿的 TUICandidateLine）藏掉，整块是一层底
+static void KKHideCandLines(UIView *v, int depth) {
+    if (depth > 9) return;
+    for (UIView *c in v.subviews) {
+        if ([NSStringFromClass(c.class) isEqualToString:@"TUICandidateLine"]) { BOOL h = KKOn(); if (c.hidden != h) c.hidden = h; continue; }
+        if ([c isKindOfClass:KKToolbar.class]) continue;
+        KKHideCandLines(c, depth + 1);
+    }
+}
 static void KKLayoutEmbedded(UIView *av) {
     gAV = av;
+    KKHideCandLines(av, 0);
     KKRoundAssist(av);
     KKAssistBackground(av, [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil);
     if (KKSharedMode()) { KKLayoutShared(av); return; }
