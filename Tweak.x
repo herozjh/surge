@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.73"
+#define KKVERSION @"2.9.74"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1821,6 +1821,7 @@ static const void *kKKEmbedKey = &kKKEmbedKey;
 // 改过的系统视图：记下原值，关掉外观时还原
 static const void *kKKOrigRadius = &kKKOrigRadius;   // @[cornerRadius, clipsToBounds]
 static __weak UIView *gHostFill;   // 2.9.48：宿主底层垫色
+static NSHashTable *gHostFills;   // 2.9.74：所有垫色（宿主会换，弱引用单个藏不全 → 讯飞下面还留着灰垫）
 static const void *kKKOrigBg = &kKKOrigBg;           // 原 backgroundColor（nil 记为 NSNull）
 static NSHashTable *gTouchedViews;
 static void KKSaveRadius(UIView *v) {
@@ -1843,6 +1844,7 @@ static void KKRestoreRadius(UIView *v) {
 }
 static void KKRestoreSystemViews(void) {
     gHostFill.hidden = YES;
+    for (UIView *f in gHostFills.allObjects) f.hidden = YES;
     // 2.9.50：切到第三方键盘时把圆角遮罩也撤掉（不然讯飞弹出那一下两个上角被切成黑的）
     { UIView *mv = gMaskView; if (mv && [[mv.layer.mask valueForKey:@"kkMask"] boolValue]) mv.layer.mask = nil; gMaskView = nil; }
     if (!gTouchedViews.count) return;
@@ -2331,6 +2333,7 @@ static void KKUpdateIdle(void) {
 - (BOOL)shouldBeShownForInputDelegate:(id)d inputViews:(id)views {
     BOOL r = %orig;
     gForcedAssist = NO;
+    KKTL([NSString stringWithFormat:@"显示候选? r%d ext%d", r, KKExtKBNow()]);
     if (r || gSB || gSafeMode || !KKOn() || KKExtKBNow() || !KKEmbedWanted()) return r;
     id kb = nil;
     @try { kb = [views respondsToSelector:@selector(keyboard)] ? ((id (*)(id, SEL))objc_msgSend)(views, @selector(keyboard)) : nil; } @catch (NSException *e) {}
@@ -4139,9 +4142,11 @@ static void KKLayoutBackdrop(UIView *bdv) {
         if (ob) { host.backgroundColor = [ob isKindOfClass:UIColor.class] ? ob : nil; objc_setAssociatedObject(host, kKKOrigBg, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         static const void *kFill = &kFill;
         UIView *fill = objc_getAssociatedObject(host, kFill);
-        BOOL want = hc && !(gKBAnimating && round);
+        BOOL want = hc && !(gKBAnimating && round) && !KKExtKBNow();
         if (want) {
             if (!fill) { fill = [UIView new]; fill.userInteractionEnabled = NO; objc_setAssociatedObject(host, kFill, fill, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            if (!gHostFills) gHostFills = [NSHashTable weakObjectsHashTable];
+            [gHostFills addObject:fill];
             gHostFill = fill;
             if (fill.superview != host || host.subviews.firstObject != fill) [host insertSubview:fill atIndex:0];
             CGFloat y0 = [host convertPoint:CGPointMake(0, mine.origin.y - up) fromView:nil].y;
@@ -4400,7 +4405,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         [nc addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-            KKTL([NSString stringWithFormat:@"KB变 %@ ext%d", NSStringFromCGRect(gKBFrame), KKExtKBNow()]);
+            KKTL([NSString stringWithFormat:@"KB变 %@ ext%d av%@ star%@", NSStringFromCGRect(gKBFrame), KKExtKBNow(), gAV ? NSStringFromCGRect(gAV.frame) : @"-", gStar ? NSStringFromCGRect(gStar.frame) : @"-"]);
             dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout]; });
         }];
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
