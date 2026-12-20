@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.53"
+#define KKVERSION @"2.9.54"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3909,7 +3909,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     if (up > 0) panel.frame = CGRectMake(0, -up, b.size.width, b.size.height + up + 40);
     else panel.frame = CGRectMake(0, joined ? -1 : -lift, b.size.width, b.size.height + (joined ? 1 : lift) + 40);   // 铺满屏幕宽
     panel.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-    panel.layer.cornerRadius = !round ? 0 : (up > 0 ? KKTopRadius() : (joined ? 0 : KKTopRadius()));
+    panel.layer.cornerRadius = round ? KKTopRadius() : 0;   // 2.9.54：只要开了圆角就一直圆角（不再因为「上面接着别的栏」变直角）
     if (!round && !inAssist) {
         // 直角：一路往上把祖先视图的圆角去掉（有的系统容器自带圆角，角上会漏出黑底）；原值记下，关掉时还原
         NSMutableString *rd = gDebug ? [NSMutableString string] : nil;
@@ -3931,7 +3931,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
         UIView *tgt = nil; CGFloat topW = mine.origin.y;
         // 2.9.20：面板自己铺到候选栏顶（up>0）时由面板切圆角；没铺上去、上面又接着别的条（信息里的输入栏这类）时，
         // 还是像 2.9.12 那样在宿主上切遮罩（2.9.18 全关掉后信息里变直角）
-        if (round && joined && up <= 0 && bdv.window) {
+        if (NO && round && joined && up <= 0 && bdv.window) {   // 2.9.54：不再用宿主遮罩
             if (st.accTop < topW) topW = st.accTop;
             if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 8 && avf.origin.y < topW) topW = avf.origin.y;
             if (host) { CGRect hw = [host convertRect:host.bounds toView:nil]; if (hw.origin.y <= topW + 1) tgt = host; }
