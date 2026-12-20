@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.40"
+#define KKVERSION @"2.9.41"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1469,9 +1469,17 @@ static BOOL KKTenKeyMode(void) {
     } @catch (NSException *e) {}
     return v;
 }
+static NSHashTable *gDocks;
 static BOOL KKExtKB(void) {
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (now - gExtKBAt > 0.25) { gExtKBAt = now; gExtKB = KKExtKBNow(); }
+    if (now - gExtKBAt > 0.25) {
+        gExtKBAt = now;
+        BOOL e = KKExtKBNow();
+        if (e != gExtKB) {   // 2.9.41：在第三方键盘和系统键盘之间切换：工具栏 / 底栏按新外观重建（图标颜色是画进图里的）
+            gExtKB = e; gPrefsGen++;
+            dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; [gAV setNeedsLayout]; });
+        }
+    }
     return gExtKB;
 }
 // 顶部圆角：iOS 26 风格固定 26pt；否则看「顶部圆角」开关（22pt）
@@ -3715,6 +3723,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 2.9.16：切到第三方键盘的那一刻缓存（0.25s）还没更新，会先按系统键盘画一下白色圆角面板 / 宿主底色再撤掉（弹出时闪一块白底）。
     // 这里每次现查，顺便刷新缓存
     BOOL ext = KKExtKBNow();
+    if (ext != gExtKB) { gPrefsGen++; dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; [gAV setNeedsLayout]; }); }
     gExtKB = ext; gExtKBAt = CFAbsoluteTimeGetCurrent();
     if (!inAssist) KKLayoutInKB(bdv, ext);
     BOOL glass = KKOn() && !ext && (KKB(@"Glass") || gStyle26 || gPicTheme);
@@ -3909,7 +3918,17 @@ static void KKLayoutBackdrop(UIView *bdv) {
     if (gKBAnimating && round && !inAssist && host) {
         id ob = objc_getAssociatedObject(host, kKKOrigBg);
         if (ob) host.backgroundColor = [ob isKindOfClass:UIColor.class] ? ob : nil;
-    } else if (!inAssist && host && hc && host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
+    } else if (!inAssist && host && hc) {
+        // 2.9.41：宿主比键盘整体高出一截（从讯飞等第三方键盘切回来时宿主还留着它的高度）时不铺：否则键盘上方多出一条有色的空带
+        CGRect hw = [host convertRect:host.bounds toView:nil];
+        CGFloat topEdge = mine.origin.y - up;
+        if (!CGRectIsEmpty(gKBFrame)) topEdge = MIN(topEdge, gKBFrame.origin.y);
+        if (st.accTop < topEdge) topEdge = st.accTop;
+        if (hw.origin.y < topEdge - 12) {
+            id ob = objc_getAssociatedObject(host, kKKOrigBg);
+            if (ob) host.backgroundColor = [ob isKindOfClass:UIColor.class] ? ob : nil;
+        } else if (host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
+    }
     ev.frame = panel.bounds; tint.frame = panel.bounds;
     KKStyleGlassTint(tint, bdv.traitCollection);
     // 图片主题：量出图片铺的区域（候选栏顶 → 屏幕底）和按键区域，面板铺上对应那部分图
