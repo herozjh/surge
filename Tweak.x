@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.12"
+#define KKVERSION @"2.10.13"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3557,7 +3557,8 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             if (gr) {
                 c = KKMix(gr[0], gr[1], 0.5);
                 g = KKKeyGradient(c);
-                // 2.10.4：不再挂两色渐变（2.10.3 返回两色 CGGradient → 系统键缓存 malloc 堆损坏闪退，.ips 证实）
+                // 2.10.13：两色只给我们自己的 _drawLinearGradient 填充用（不再从 CGGradient 钩子返回；hashString 定长，不受影响）
+                if (g) objc_setAssociatedObject(g, kKKGrad2Key, gr, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 tag = [NSString stringWithFormat:@"g%@%@", KKRGBAString(gr[0]), KKRGBAString(gr[1])]; pic = g != nil;
             } else if (c) { g = KKKeyGradient(c); tag = KKRGBAString(c); pic = YES; }
             // 字色（2.9.7）：开了键盘配色且给当前浅/深外观设了字符键 / 功能键文字颜色 → 用用户字色；
@@ -3911,7 +3912,7 @@ static void KKFDDraw(id r, NSString *what) {
     } @catch (NSException *e) {}
 }
 static void KKFDSchedule(void) {
-    if (gFDScheduled || gSB) return; gFDScheduled = YES;
+    if (gFDScheduled || gSB || ![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.mobilesafari"]) return; gFDScheduled = YES;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@ 诊断 %@\nPic=%ld PicDark=%d Colors=%d Force=%d RGBFmt=%lld MonoFmt=%lld\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, (long)gPicTheme, gPicDark, KKB(@"ColorsEnabled"), KKFmtForceWanted(), KKRGBFormat(), gMonoFmt];
         @try {   // 各格式值实际建出的位图类型（1x1，同启动探测）
@@ -3987,6 +3988,32 @@ static void KKFDSchedule(void) {
 }
 - (void)_drawLinearGradient:(id)g inRect:(CGRect)r {
     if (!KKRendererDetecting(self)) KKFDDraw(self, [NSString stringWithFormat:@"grad%@", [g isKindOfClass:objc_getClass("UIKBColorGradient")] ? @"C" : @"S"]);
+    // 2.10.13：诊断（2.10.11/12）证实：按键底色画进的是 RGB 位图、上屏各层也是 RGB、无滤镜，
+    // 但画出来是颜色的亮度（灰）→ 系统画 UIKBColorGradient 时丢了颜色。改为我们自己用颜色填（RGB 位图里），画面主题按上浅下深两色渐变
+    @try {
+        Class cgc = objc_getClass("UIKBColorGradient");
+        if (g && cgc && gIvColor && [g isKindOfClass:cgc] && !KKRendererDetecting(self)) {
+            UIColor *c = object_getIvar(g, gIvColor);
+            SEL cs = NSSelectorFromString(@"context");
+            CGContextRef cx = [c isKindOfClass:UIColor.class] && [self respondsToSelector:cs] ? ((CGContextRef (*)(id, SEL))objc_msgSend)(self, cs) : NULL;
+            int kind = KKCtxKind(cx);
+            if (cx && (kind == 2 || kind == 4)) {
+                NSArray *g2 = objc_getAssociatedObject(g, kKKGrad2Key);
+                CGContextSaveGState(cx);
+                if (g2.count == 2 && gPicTheme) {
+                    CGGradientRef gg = KKTwoCGGradient(g2[0], g2[1]);
+                    if (gg) {
+                        CGContextClipToRect(cx, r);
+                        CGContextDrawLinearGradient(cx, gg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMaxY(r)), kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+                        CGGradientRelease(gg);
+                    } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
+                } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
+                CGContextRestoreGState(cx);
+                KKFD(@"ourfill");
+                return;
+            }
+        }
+    } @catch (NSException *e) {}
     UIColor *ac = g ? objc_getAssociatedObject(g, kKKAccentKey) : nil;
     CGContextRef ctx = ac ? UIGraphicsGetCurrentContext() : NULL;
     if (!ctx) { SEL s = NSSelectorFromString(@"context"); if (ac && [self respondsToSelector:s]) ctx = ((CGContextRef (*)(id, SEL))objc_msgSend)(self, s); }
