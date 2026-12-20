@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.19"
+#define KKVERSION @"2.9.20"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3619,11 +3619,13 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 最上沿也参考系统给的键盘整体顶边 gKBFrame（含 App 附件栏）
     if (!inAssist) {
         UIView *tgt = nil; CGFloat topW = mine.origin.y;
-        if (NO && round && joined && bdv.window) {   // 2.9.18：不再用宿主遮罩切圆角（一层面板自己切）
+        // 2.9.20：面板自己铺到候选栏顶（up>0）时由面板切圆角；没铺上去、上面又接着别的条（信息里的输入栏这类）时，
+        // 还是像 2.9.12 那样在宿主上切遮罩（2.9.18 全关掉后信息里变直角）
+        if (round && joined && up <= 0 && bdv.window) {
             if (st.accTop < topW) topW = st.accTop;
             if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 8 && avf.origin.y < topW) topW = avf.origin.y;
-            if (!CGRectIsEmpty(gKBFrame) && gKBFrame.origin.y < topW && mine.origin.y - gKBFrame.origin.y < 160) topW = gKBFrame.origin.y;
-            for (UIView *a = host ?: bdv.superview; a && ![a isKindOfClass:UIWindow.class]; a = a.superview) {
+            if (host) { CGRect hw = [host convertRect:host.bounds toView:nil]; if (hw.origin.y <= topW + 1) tgt = host; }
+            if (!tgt) for (UIView *a = host ?: bdv.superview; a && ![a isKindOfClass:UIWindow.class]; a = a.superview) {
                 CGRect aw = [a convertRect:a.bounds toView:nil];
                 if (aw.origin.y > topW + 1 || aw.size.width < mine.size.width - 2) continue;
                 CALayer *m = a.layer.mask;
