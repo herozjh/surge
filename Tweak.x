@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.98"
+#define KKVERSION @"2.9.99"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3577,11 +3577,36 @@ static void KKRedrawKeyplanes(void) {
 }
 
 // 双保险：无名渐变（没有颜色名的 UIKBGradient / 丢了 _color 的 UIKBColorGradient）不让系统拿 NULL 去 UIKBGetNamedColor
+// 强调色渐变（两端同色），按颜色缓存，永不释放
+static CGGradientRef KKAccentCGGradient(UIColor *c) {
+    static NSMutableDictionary *cache; static NSObject *lk;
+    static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; lk = [NSObject new]; });
+    NSString *k = KKRGBAString(c);
+    @synchronized (lk) {
+        NSValue *v = cache[k];
+        if (v) return (CGGradientRef)v.pointerValue;
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGFloat r = 0, g = 0, b = 0, a = 1; [c getRed:&r green:&g blue:&b alpha:&a];
+        CGFloat comps[8] = {r, g, b, a, r, g, b, a}; CGFloat locs[2] = {0, 1};
+        CGGradientRef gr = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
+        CGColorSpaceRelease(cs);
+        if (gr) cache[k] = [NSValue valueWithPointer:gr];
+        return gr;
+    }
+}
 %group GradGuard
 %hook UIKBGradient
 - (CGGradientRef)CGGradient {
+    // 2.9.99：挂了方案强调色的系统蓝回车渐变：位图格式已按系统蓝探测成 RGB，这里直接给强调色的渐变
+    UIColor *ac = objc_getAssociatedObject(self, kKKAccentKey);
+    if (ac) { CGGradientRef ag = KKAccentCGGradient(ac); if (ag) return ag; }
     if (object_getClass(self) == objc_getClass("UIKBGradient") && KKGradientNameless(self)) return KKFallbackCGGradient();
     return %orig;
+}
+- (id)copyWithZone:(NSZone *)z {
+    id c = %orig;
+    @try { id ac = objc_getAssociatedObject(self, kKKAccentKey); if (ac && c) objc_setAssociatedObject(c, kKKAccentKey, ac, OBJC_ASSOCIATION_RETAIN_NONATOMIC); } @catch (NSException *e) {}
+    return c;
 }
 %end
 %hook UIKBColorGradient
