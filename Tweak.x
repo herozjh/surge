@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.63"
+#define KKVERSION @"2.9.64"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1525,7 +1525,16 @@ static void KKNoteToolbarShowing(void) {
 }
 
 static BOOL gMakeEmbedded;   // 下一个 KKToolbar 是嵌进候选栏的
-static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";   // 调试信息（只在调试开着时更新）
+static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";
+// 2.9.64：冷启动直角排查——弹出后 1.5 秒内每次键盘背景排版记一行（每次启动只记第一次弹出）
+static NSMutableArray *gDiagTL; static CFAbsoluteTime gDiagT0; static BOOL gDiagTLDone;
+static void KKTL(NSString *s) {
+    if (gDiagTLDone || gDiagT0 <= 0) return;
+    CFAbsoluteTime t = CFAbsoluteTimeGetCurrent() - gDiagT0;
+    if (t > 1.6) return;
+    if (!gDiagTL) gDiagTL = [NSMutableArray array];
+    if (gDiagTL.count < 80) [gDiagTL addObject:[NSString stringWithFormat:@"%.2f %@", t, s]];
+}   // 调试信息（只在调试开着时更新）
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
 static BOOL KKSharedMode(void) { return YES; }   // 2.9.36：用户选「一行切换」：没在打字时这一行是工具栏，打字时换成候选（高度不变）
 static NSInteger KKToolbarRowCountFor(NSUInteger count);
@@ -2129,6 +2138,25 @@ static BOOL KKIsDoneBar(UIView *acc) {
 %end
 
 // 候选词字体（按字号缓存，设置变了清空）
+static BOOL KKInCandidate(UIView *v);
+static BOOL KKIsKeyboardWindow(UIWindow *w);
+static void KKStripCandCell(UICollectionViewCell *c) {
+    if (!gOn || gSB) return;
+    UIWindow *w = c.window;
+    if (!w || !KKIsKeyboardWindow(w) || !KKInCandidate(c)) return;
+    if (KKExtKBNow()) return;
+    if (c.backgroundView && !c.backgroundView.hidden) c.backgroundView.hidden = YES;
+    if (c.selectedBackgroundView && !c.selectedBackgroundView.hidden) c.selectedBackgroundView.hidden = YES;
+    CGFloat H = c.bounds.size.height;
+    for (UIView *host in @[c, c.contentView]) for (UIView *v in host.subviews) {
+        if (v == c.contentView || v.hidden || [v isKindOfClass:UILabel.class] || [v isKindOfClass:UIImageView.class]) continue;
+        if (v.bounds.size.height < H * 0.5 || v.subviews.count > 0) continue;
+        CGFloat a = 0; [v.backgroundColor getWhite:NULL alpha:&a];
+        if (a > 0.01 || v.layer.backgroundColor) v.hidden = YES;
+    }
+    if (c.layer.cornerRadius > 0.5 && c.backgroundColor) c.backgroundColor = UIColor.clearColor;
+    if (c.contentView.layer.cornerRadius > 0.5 && c.contentView.backgroundColor) c.contentView.backgroundColor = UIColor.clearColor;
+}
 static UIFont *KKCandFont(CGFloat cur) {
     NSInteger f = [KKP(@"CandFont") integerValue];
     CGFloat sz = [KKP(@"CandSize") doubleValue]; if (sz < 10) sz = cur;
@@ -2240,6 +2268,12 @@ static void KKUpdateIdle(void) {
 }
 
 %group CandFont
+// 2.9.64：候选词的高亮框（第一个候选的圆角底）去掉
+%hook UICollectionViewCell
+- (void)layoutSubviews { %orig; KKStripCandCell(self); }
+- (void)setSelected:(BOOL)v { %orig; KKStripCandCell(self); }
+- (void)setHighlighted:(BOOL)v { %orig; KKStripCandCell(self); }
+%end
 %hook UILabel
 - (void)setText:(NSString *)t {
     %orig;
@@ -3810,6 +3844,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 else if (ls0.window == bdv.window) { CGRect sr = [ls0 convertRect:ls0.bounds toView:nil]; if (sr.size.height > 100 && m.origin.y <= sr.origin.y + 1 && CGRectGetMaxY(m) >= CGRectGetMaxY(sr) - 1) sameBottom = NO; }
             }
             if ((fabs(a.origin.y - m.origin.y) < 1.5 && fabs(a.size.height - m.size.height) < 1.5) || sameBottom) {
+                KKTL([NSString stringWithFormat:@"当候选底 bd%@ av%@ sb%d up%.0f", NSStringFromCGRect(m), NSStringFromCGRect(a), sameBottom, gPanelUp]);
                 if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
                 CGFloat al = (gPanelUp > 0 && KKOn()) ? 0 : 1;
                 for (UIView *v in bdv.subviews) if (v.alpha != al) v.alpha = al;
@@ -3831,6 +3866,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     BOOL dark = bdv.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     UIColor *bg = (KKOn() && !ext && KKB(@"ColorsEnabled")) ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
     if (!glass && !bg) {
+        KKTL([NSString stringWithFormat:@"不画 on%d ext%d", KKOn(), ext]);
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
         objc_setAssociatedObject(bdv, kKKBDStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         KKRestoreSystemViews();   // 关掉外观：改过的圆角、宿主底色都还原
@@ -4011,6 +4047,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     panel.layer.cornerRadius = !round ? 0 : (up > 0 ? KKTopRadius() : (joined ? 0 : KKTopRadius()));   // 2.9.56：用户要回到按上方接栏决定（撤 2.9.54）
     if (mainKB) {   // 2.9.59：冷启动直角排查
         UIView *a3 = gAV;
+        KKTL([NSString stringWithFormat:@"主 顶%.0f up%.0f avOK%d 接%d 附%d acc%.0f r%.0f anim%d av%@ a%.2f kb%.0f mask%@ hc%@", mine.origin.y, up, avOK, joined, st.appAcc, st.accTop > 9999 ? -1 : st.accTop, panel.layer.cornerRadius, gKBAnimating, a3 ? NSStringFromCGRect(a3.window ? [a3 convertRect:a3.bounds toView:nil] : a3.frame) : @"nil", a3.alpha, gKBFrame.origin.y, gMaskView ? NSStringFromClass(gMaskView.class) : @"-", st.hostColor ? @"有" : @"无"]);
         gDiagBD = [NSString stringWithFormat:@"面板顶%.0f up%.0f avOK%d 接上%d 附件%d accTop%.0f 圆角%d ext%d tb%d gAV%@ win%d hid%d a%.2f %@ 键盘顶%.0f", mine.origin.y, up, avOK, joined, st.appAcc, st.accTop > 9999 ? -1 : st.accTop, round, ext, tbOn, a3 ? NSStringFromCGRect(a3.window ? [a3 convertRect:a3.bounds toView:nil] : a3.frame) : @"nil", a3.window != nil, a3.hidden, a3.alpha, NSStringFromClass(bdv.window.class), gKBFrame.origin.y];
     }
     if (!round && !inAssist) {
@@ -4170,7 +4207,9 @@ static void KKStartIdleTimer(void) {
 static void KKDiagDump(NSString *bid) {
     // 2.9.9 诊断：在 设置 / SpringBoard 里弹键盘 2 秒后，把配色相关状态写到 /Library/KeyKit/diag.txt（jbroot 下，用 Filza 看）
     BOOL sms = [bid isEqualToString:@"com.apple.MobileSMS"];   // 2.9.47：信息里也写（沙盒写不了文件，放剪贴板）
-    BOOL smsDiag = NO; (void)sms;   // 2.9.60：信息冷启动 diag 用完，关掉剪贴板
+    static BOOL dumped;   // 2.9.64：信息 / Safari 冷启动第一次弹出，把时间线放剪贴板（每次启动一次）
+    BOOL smsDiag = (sms || [bid isEqualToString:@"com.apple.mobilesafari"]) && !dumped;
+    if (smsDiag) dumped = YES;
     if (gUnsandboxed || smsDiag) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             Class r = objc_getClass("UIKBRenderer");
@@ -4220,6 +4259,7 @@ static void KKDiagDump(NSString *bid) {
                 [d appendFormat:@"\n键 %@ frame %@ padded %@ shape.frame %@ shape.padded %@ → cell %.1f vis %.1f insetX %.1f\n", k0.name, NSStringFromCGRect(k0.frame), NSStringFromCGRect(KKRectOf(k0, @selector(paddedFrame))), NSStringFromCGRect(KKRectOf(sh, @selector(frame))), NSStringFromCGRect(KKRectOf(sh, @selector(paddedFrame))), gKeyCellH, gKeyVisH, gKeyVisInsetX];
             } @catch (NSException *e) {}
             [d appendFormat:@"\n面板: %@\n", gDiagBD];
+            if (gDiagTL.count) { [d appendString:@"\n时间线:\n"]; [d appendString:[gDiagTL componentsJoinedByString:@"\n"]]; gDiagTLDone = YES; }
             if (gUnsandboxed) [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
             else UIPasteboard.generalPasteboard.string = d;
         } @catch (NSException *e) {}
@@ -4302,6 +4342,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             KKReloadIfStale();
             gKBAnimating = YES;
+            if (gDiagT0 <= 0) gDiagT0 = CFAbsoluteTimeGetCurrent();
             KKSettle(0.45);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             // 兜底：DidShow 没来也在 0.6s 后恢复
