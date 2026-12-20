@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.97"
+#define KKVERSION @"2.9.98"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -208,6 +208,10 @@ static void KKLoadPrefs(void) {
             m[k] = v;
         };
         put(@"KbBgL", c[0]); put(@"CharBgL", c[1]); put(@"CharFgL", c[2]); put(@"FuncBgL", c[1]);   /* 2.9.97：功能键底色同字符键（用户要求） */ put(@"FuncFgL", c[2]);
+        // 2.9.98：前往 / 搜索 / 发送（系统蓝回车）跟方案走的强调色（浅 / 深）
+        NSArray *AC = @[@[@"007AFF", @"0A84FF"], @[@"5E5CE6", @"5E5CE6"], @[@"A0785A", @"8C6A50"], @[@"2E8B6E", @"3FA383"],
+                        @[@"D9667B", @"C2566B"], @[@"3D6FD8", @"3D6FD8"], @[@"5E8C4A", @"5E8C4A"], @[@"8C6AD9", @"8C6AD9"]];
+        m[@"AccentL"] = AC[cp - 1][0]; m[@"AccentD"] = AC[cp - 1][1];
         put(@"KbBgD", c[4]); put(@"CharBgD", c[5]); put(@"CharFgD", c[6]); put(@"FuncBgD", c[5]); put(@"FuncFgD", c[6]);
     }
     gPrefs = m;
@@ -3396,6 +3400,7 @@ static void KKRoundGeometry(UIKBRenderTraits *t, double r) {
     } @catch (NSException *e) {}
 }
 
+static const void *kKKAccentKey = &kKKAccentKey;
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
     if (![t isKindOfClass:%c(UIKBRenderTraits)]) return;
@@ -3433,6 +3438,16 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             g = st[@"g"]; fg = st[@"fg"];
         }
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
+        // 2.9.98：系统蓝回车（前往 / 搜索 / 发送）：渐变对象保持系统的（带颜色名 → 位图按 RGB），只打标记，
+        // 画渐变时（_drawLinearGradient 钩子）改填方案强调色
+        if (blue && colors) {
+            UIColor *ac = KKHexColor(KKS(light ? @"AccentL" : @"AccentD"));
+            if (ac) {
+                if (t.backgroundGradient) objc_setAssociatedObject(t.backgroundGradient, kKKAccentKey, ac, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if ([t respondsToSelector:@selector(layeredBackgroundGradient)] && t.layeredBackgroundGradient)
+                    objc_setAssociatedObject(t.layeredBackgroundGradient, kKKAccentKey, ac, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
         if (fg) {
             KKFGSet(t.symbolStyle, fg);
             if (!ret) t.symbolStyle.textOpacity = 1;
@@ -3719,6 +3734,16 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c, CGRect r) {
             ((void (*)(id, SEL, id))objc_msgSend)(self, named, KKRGBAString(c));
         }
     } @catch (NSException *e) {}
+}
+- (void)_drawLinearGradient:(id)g inRect:(CGRect)r {
+    UIColor *ac = g ? objc_getAssociatedObject(g, kKKAccentKey) : nil;
+    CGContextRef ctx = ac ? UIGraphicsGetCurrentContext() : NULL;
+    if (!ctx) { SEL s = NSSelectorFromString(@"context"); if (ac && [self respondsToSelector:s]) ctx = ((CGContextRef (*)(id, SEL))objc_msgSend)(self, s); }
+    if (!ac || !ctx || KKRendererDetecting(self)) { %orig; return; }
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, ac.CGColor);
+    CGContextFillRect(ctx, r);
+    CGContextRestoreGState(ctx);
 }
 - (void)ensureContext {
     @try { if (KKFmtForceWanted()) KKUpgradeFormat(self); } @catch (NSException *e) {}
