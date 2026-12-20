@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.54"
+#define KKVERSION @"2.9.55"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3801,7 +3801,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
         while (tav && qi < q.count && qi < 80) { UIView *x = q[qi++]; if ([x isKindOfClass:tav] && x.window) { gAV = x; break; } [q addObjectsFromArray:x.subviews]; }
     }
     UIView *av = gAV;
-    BOOL avOK = av && av.window && av.window == bdv.window && !av.hidden && av.alpha > 0.05 && av.bounds.size.height > 20 && ![bdv isDescendantOfView:av];
+    BOOL avOK = av && av.window && av.window == bdv.window && !av.hidden && av.bounds.size.height > 20 && ![bdv isDescendantOfView:av];   // 2.9.55：候选栏淡入时（alpha 还小）也算，冷启动直接圆角
     CGRect avf = avOK ? [av convertRect:av.bounds toView:nil] : CGRectZero;
     BOOL fresh = st && st.gen == gPrefsGen && st.dark == dark && st.tb == tbOn && fabs(st.top - mine.origin.y) < 0.5 &&
                  CGSizeEqualToSize(st.size, b.size) && CGRectEqualToRect(st.kb, gKBFrame) &&
@@ -3882,7 +3882,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     {
         UIView *av2 = gAV;
         // 候选展开成整页时候选栏盖在按键上（很高）：面板同样铺到它的顶，整页候选下面还是这一层，不会再出现第二道圆角
-        if (!inAssist && !ext && bdv.window && av2 && av2.window && !av2.hidden && av2.alpha > 0.05 && av2.bounds.size.height > 20 && ![bdv isDescendantOfView:av2]) {
+        if (!inAssist && !ext && bdv.window && av2 && av2.window && !av2.hidden && av2.bounds.size.height > 20 && ![bdv isDescendantOfView:av2]) {
             CGRect a2 = [av2 convertRect:av2.bounds toView:nil];
             if (CGRectGetMaxY(a2) > mine.origin.y - 8 && a2.origin.y < mine.origin.y && mine.origin.y - a2.origin.y < 600) up = mine.origin.y - a2.origin.y;
         }
