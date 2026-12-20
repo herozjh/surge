@@ -89,9 +89,7 @@ save('Toolbar','顶栏')
 
 # ---------------- 布局 ----------------
 page()
-g('顶栏布局','按钮多于一屏时左右滑动查看。')
-lst('ToolbarPos','位置',['和候选栏共用','候选栏下方','键盘上方'],[0,2,1],0,'rectangle.split.1x2','34C759')
-sw('CandAutoHide','没打字时收起候选栏',True,'rectangle.compress.vertical','FF9500')
+g('顶栏布局','工具栏固定在按键上方（键盘里面），按钮和最上一排键对齐；改高度、行数后要划掉 App 重开才生效。')
 lst('CandFont','候选词字体',['系统','苹方 中粗','苹方 细','宋体','苹方 粗'],[0,1,2,3,4],1,'textformat.alt','007AFF')
 lst('CandSize','候选词字号',['默认','17','19','21','23'],[0,17,19,21,23],0,'textformat.size','5856D6')
 lst('ToolbarHeight','工具栏高度',['紧凑','标准','宽松'],[0,1,2],0,'arrow.up.and.down','FF9F0A')

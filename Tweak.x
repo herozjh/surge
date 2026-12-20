@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.20"
+#define KKVERSION @"2.9.22"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1068,6 +1068,7 @@ static CGSize gPicSize;
 static uint8_t gPicGrid[32 * 24 * 4];   // 32x24 平均色网格，给按键取色
 static BOOL gPicGridOK;
 static BOOL gKBAnimating;
+static __weak UIKeyboardLayoutStar *gStar;   // 2.9.21：当前键盘（取最上一排键的位置）
 static CGFloat gPanelUp;            // 2.9.18：键盘面板往上铺到候选栏顶的高度（0 = 没铺）
 static __weak UIView *gPicPanel;   // 2.9.13：铺图片的键盘面板（图片区域扩了要让它重排）
 static __weak UIView *gMaskView;   // 2.9.14：切了顶部圆角遮罩的那个视图
@@ -1488,6 +1489,7 @@ static CGFloat KKTopRadius(void) { return gStyle26 ? 32 : 22; }   // iOS 26 真�
 @property NSInteger builtGen;
 @property CGFloat builtW, builtRowH, builtTop;
 @property BOOL builtHidden;
+@property (strong) NSArray<NSValue *> *cols;   // 2.9.21：按键上方模式，键盘最上一排每个键的 x / 宽（工具栏坐标），按钮按它对齐
 - (void)rebuild;
 @end
 
@@ -1515,7 +1517,7 @@ static void KKNoteToolbarShowing(void) {
 static BOOL gMakeEmbedded;   // 下一个 KKToolbar 是嵌进候选栏的
 static NSString *gDiagAcc = @"-", *gDiagAV = @"-", *gDiagBD = @"-", *gDiagRound = @"无";   // 调试信息（只在调试开着时更新）
 static CGFloat gSharedRowH;   // 和候选栏共用时，跟着候选栏的高度走
-static BOOL KKSharedMode(void) { return [KKP(@"ToolbarPos") integerValue] == 0; }
+static BOOL KKSharedMode(void) { return NO; }   // 2.9.21：停用
 static NSInteger KKToolbarRowCountFor(NSUInteger count);
 // 工具栏一行的目标高度：紧凑 42 / 标准 48 / 宽松 56（按钮上下各留 4 / 7 / 11）
 static CGFloat KKRowTarget(void) { NSInteger z = [KKP(@"ToolbarHeight") integerValue]; return z == 2 ? 56 : (z == 1 ? 48 : 42); }
@@ -1602,6 +1604,8 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
     BOOL pill = [KKP(@"ToolbarStyle") integerValue] == 0;
     NSUInteger per = (items.count + n - 1) / MAX(n, 1);
     if (per > 10) per = 10;   // 每行最多 10 个，超过自动换行
+    NSArray<NSValue *> *cols = self.cols.count >= 3 ? self.cols : nil;
+    if (cols) per = cols.count;   // 2.9.21：和键盘最上一排键数一致
     CGFloat W = self.bounds.size.width > 0 ? self.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
     BOOL landscape = W > UIScreen.mainScreen.bounds.size.height;
     CGFloat bh = pill ? MIN(KKBtnH(), rowH - (KKSharedMode() ? 6 : 8)) : rowH - 8, by = (rowH - bh) / 2;
@@ -1632,6 +1636,23 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
         }
         NSMutableArray<KKButton *> *bs = [NSMutableArray array];
         CGFloat total = 0;
+        if (cols) {   // 2.9.21：逐个对齐到键盘最上一排的键（同 x、同宽）；最后一行放不下的接着往右排（可滑动）
+            NSUInteger end = (i == n - 1) ? items.count : to;
+            CGFloat cx = 0, cw = 0;
+            for (NSUInteger k = from; k < end; k++) {
+                KKButton *b = KKMakeButton(items[k], label, pill, bh);
+                NSUInteger c = k - from;
+                if (c < cols.count) { CGRect cf = cols[c].CGRectValue; cx = cf.origin.x; cw = cf.size.width; }
+                else cx += cw + gap;
+                b.frame = CGRectMake(cx, by, cw, bh);
+                [sv addSubview:b];
+            }
+            sv.contentSize = CGSizeMake(MAX(W, cx + cw + side), rowH);
+            [self addSubview:sv];
+            [self.rows addObject:sv];
+            if (end == items.count) break;
+            continue;
+        }
         for (NSUInteger k = from; k < to; k++) {
             KKButton *b = KKMakeButton(items[k], label, pill, bh);
             CGFloat bw = even ? ew : b.frame.size.width;
@@ -1687,7 +1708,10 @@ static void KKApplyToolbarVisibility(void) {
 
 static const void *kKKToolbarKey = &kKKToolbarKey;
 
-static BOOL KKEmbedMode(void) { NSInteger p = [KKP(@"ToolbarPos") integerValue]; return p == 0 || p == 2; }   // 0 和候选栏共用 2 候选栏下方
+// 2.9.21：工具栏只剩一种位置「按键上方」：键盘本身加高一行（UIKeyboardImpl 的 padding.top），工具栏长在键盘视图里、按键上方；
+// 候选栏完全不动（SquidExtender 式）。以前的「和候选栏共用 / 候选栏下方 / 键盘上方」全部停用
+static BOOL KKEmbedMode(void) { return NO; }
+static BOOL KKInKBMode(void) { return YES; }
 static BOOL KKToolbarWanted(UIResponder *r) {
     if (!r || !KKOn() || !KKB(@"ToolbarEnabled") || gSB || KKExtKB()) return NO;
     if ([r respondsToSelector:@selector(isSecureTextEntry)] && ((BOOL (*)(id, SEL))objc_msgSend)(r, @selector(isSecureTextEntry))) return NO;
@@ -1707,7 +1731,7 @@ static UIView *KKToolbarFor(UIResponder *r) {
 %hook UITextField
 - (UIView *)inputAccessoryView {
     UIView *v = %orig;
-    if (v || KKEmbedMode() || !KKToolbarWanted(self)) return v;
+    if (v || KKEmbedMode() || KKInKBMode() || !KKToolbarWanted(self)) return v;
     return KKToolbarFor(self);
 }
 %end
@@ -1715,7 +1739,7 @@ static UIView *KKToolbarFor(UIResponder *r) {
 %hook UITextView
 - (UIView *)inputAccessoryView {
     UIView *v = %orig;
-    if (v || KKEmbedMode() || !KKToolbarWanted(self)) return v;
+    if (v || KKEmbedMode() || KKInKBMode() || !KKToolbarWanted(self)) return v;
     if (!self.isEditable) return v;
     return KKToolbarFor(self);
 }
@@ -1729,8 +1753,8 @@ static UIView *KKToolbarFor(UIResponder *r) {
 - (UIView *)inputAccessoryView {
     UIView *v = %orig;
     // 网页输入框自带的「完成 / 上一项 下一项」条：开了隐藏就不要它
-    if (KKOn() && KKB(@"HideWebBar") && KKEmbedMode()) return nil;
-    if (KKEmbedMode() || !KKToolbarWanted(self)) return v;
+    if (KKOn() && KKB(@"HideWebBar") && (KKEmbedMode() || KKInKBMode())) return nil;
+    if (KKEmbedMode() || KKInKBMode() || !KKToolbarWanted(self)) return v;
     if (v && !KKB(@"ToolbarInWeb")) return v;
     return KKToolbarFor(self);
 }
@@ -2282,6 +2306,7 @@ static BOOL KKHeldStill(KKTouchInfo *info, CGPoint p) {
 // 上滑提示：在键帽右上角画小字
 static const void *kKKHintsKey = &kKKHintsKey;
 static void KKUpdateHints(UIKeyboardLayoutStar *ls) {
+    gStar = ls;
     UIView *layer = objc_getAssociatedObject(ls, kKKHintsKey);
     if (!KKSwipeOn() || !KKB(@"SwipeHints") || ![ls respondsToSelector:@selector(keyplane)]) { [layer removeFromSuperview]; return; }
     UIKBTree *kp = ls.keyplane;
@@ -2629,10 +2654,12 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
 + (UIEdgeInsets)deviceSpecificPaddingForInterfaceOrientation:(long long)o inputMode:(id)m {
     UIEdgeInsets e = %orig;
     @try {
+        BOOL land = (o == 3 || o == 4);
+        // 2.9.21：按键上方模式，键盘顶部多留一行给工具栏（竖屏、系统键盘）
+        if (KKOn() && !gSB && KKInKBMode() && KKB(@"ToolbarEnabled") && !land && !KKExtKBNow()) e.top += KKEmbedH();
         if (!KKOn() || !KKB(@"DockEnabled")) return e;
         CGFloat off = MIN(MAX(KKD(@"DockOffset"), 0), 20);
         if (off < 0.5 || e.bottom < 30) return e;
-        BOOL land = (o == 3 || o == 4);
         if (land && !KKB(@"DockLandscape")) return e;
         e.bottom = MAX(e.bottom - off, e.bottom * 0.6);
     } @catch (NSException *ex) {}
@@ -3468,6 +3495,43 @@ static BOOL KKInCandidateBackdrop(UIView *v) {
     for (UIView *a = v.superview; a && i < 14; a = a.superview, i++) if ([NSStringFromClass(a.class) containsString:@"Candidate"]) return YES;
     return NO;
 }
+static const void *kKKInKBKey = &kKKInKBKey;
+static void KKLayoutInKB(UIView *bdv, BOOL ext) {
+    KKToolbar *tb = objc_getAssociatedObject(bdv, kKKInKBKey);
+    UIView *sup = bdv.superview;
+    BOOL land = bdv.window && bdv.window.bounds.size.width > bdv.window.bounds.size.height;
+    BOOL on = KKOn() && KKInKBMode() && KKB(@"ToolbarEnabled") && !ext && !gToolbarHidden && !land && sup && bdv.bounds.size.height > 120;
+    if (!on) { tb.hidden = YES; return; }
+    if (!tb) {
+        gMakeEmbedded = YES;
+        tb = [KKToolbar new];
+        gMakeEmbedded = NO;
+        objc_setAssociatedObject(bdv, kKKInKBKey, tb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (tb.superview != sup) [sup addSubview:tb];
+    CGRect f = bdv.frame;
+    CGRect nf = CGRectMake(f.origin.x, f.origin.y + 2, f.size.width, KKEmbedH());
+    if (!CGRectEqualToRect(tb.frame, nf)) tb.frame = nf;
+    tb.hidden = NO;
+    // 键盘最上一排的键：按钮个数、位置和它对齐
+    NSMutableArray<NSValue *> *cols = nil;
+    @try {
+        UIKeyboardLayoutStar *ls = gStar;
+        UIKBTree *kp = (ls.window && [ls respondsToSelector:@selector(keyplane)]) ? ls.keyplane : nil;
+        NSArray *keys = [kp respondsToSelector:@selector(keys)] ? kp.keys : nil;
+        CGFloat topY = CGFLOAT_MAX;
+        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > ls.bounds.size.width / 2) continue; topY = MIN(topY, kf.origin.y); }
+        NSMutableArray *row = [NSMutableArray array];
+        for (UIKBTree *k in keys) { if (![k respondsToSelector:@selector(frame)]) continue; CGRect kf = k.frame; if (CGRectIsEmpty(kf) || kf.size.width > ls.bounds.size.width / 2) continue; if (fabs(kf.origin.y - topY) < 3) [row addObject:[NSValue valueWithCGRect:kf]]; }
+        [row sortUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) { return a.CGRectValue.origin.x < b.CGRectValue.origin.x ? NSOrderedAscending : NSOrderedDescending; }];
+        if (row.count >= 3 && row.count <= 14) {
+            cols = [NSMutableArray array];
+            for (NSValue *v in row) { CGRect r = [ls convertRect:v.CGRectValue toView:tb]; [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
+        }
+    } @catch (NSException *e) {}
+    if (![cols isEqualToArray:tb.cols ?: @[]] && !(cols == nil && tb.cols == nil)) { tb.cols = cols; tb.builtGen = -1; [tb setNeedsLayout]; }
+    if (sup.subviews.lastObject != tb) [sup bringSubviewToFront:tb];
+}
 static void KKLayoutBackdrop(UIView *bdv) {
     UIView *panel = objc_getAssociatedObject(bdv, kKKPanelKey);
     if (KKInCandidateBackdrop(bdv)) {
@@ -3483,6 +3547,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 这里每次现查，顺便刷新缓存
     BOOL ext = KKExtKBNow();
     gExtKB = ext; gExtKBAt = CFAbsoluteTimeGetCurrent();
+    if (!inAssist) KKLayoutInKB(bdv, ext);
     BOOL glass = KKOn() && !ext && (KKB(@"Glass") || gStyle26 || gPicTheme);
     BOOL dark = bdv.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     UIColor *bg = (KKOn() && !ext && KKB(@"ColorsEnabled")) ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;

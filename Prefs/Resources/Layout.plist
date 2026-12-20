@@ -8,55 +8,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>按钮多于一屏时左右滑动查看。</string>
+			<string>工具栏固定在按键上方（键盘里面），按钮和最上一排键对齐；改高度、行数后要划掉 App 重开才生效。</string>
 			<key>label</key>
 			<string>顶栏布局</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSLinkListCell</string>
-			<key>default</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>detail</key>
-			<string>KKListItemsController</string>
-			<key>key</key>
-			<string>ToolbarPos</string>
-			<key>kkColor</key>
-			<string>34C759</string>
-			<key>kkSymbol</key>
-			<string>rectangle.split.1x2</string>
-			<key>label</key>
-			<string>位置</string>
-			<key>validTitles</key>
-			<array>
-				<string>和候选栏共用</string>
-				<string>候选栏下方</string>
-				<string>键盘上方</string>
-			</array>
-			<key>validValues</key>
-			<array>
-				<integer>0</integer>
-				<integer>2</integer>
-				<integer>1</integer>
-			</array>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>CandAutoHide</string>
-			<key>kkColor</key>
-			<string>FF9500</string>
-			<key>kkSymbol</key>
-			<string>rectangle.compress.vertical</string>
-			<key>label</key>
-			<string>没打字时收起候选栏</string>
 		</dict>
 		<dict>
 			<key>cell</key>
