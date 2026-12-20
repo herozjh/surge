@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.14"
+#define KKVERSION @"2.9.15"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2080,7 +2080,7 @@ static void KKUpdateIdle(void) {
         if (composing != gLastComposing || expanded != gLastExpanded) [av setNeedsLayout];
         static BOOL heightComposing;
         {
-            if (!gSharedShrinkBroken && composing != heightComposing) {
+            if (NO && !gSharedShrinkBroken && composing != heightComposing) {   // 2.9.15：不压低高度了，也就不用再改回来
                 heightComposing = composing;
                 // 组字状态变了：让系统重新问一次候选栏高度（打字时恢复原高、打完再压低）
                 KKRefreshAssistHeight();
@@ -2150,11 +2150,10 @@ static void KKUpdateIdle(void) {
     if (h <= 0 && gForcedAssist && KKEmbedWanted()) return KKSharedMode() ? MAX(KKSharedTargetH(), 30) : KKEmbedH();
     if (h > 0 && KKSharedMode()) {
         // 共用模式没在打字：候选栏压到工具栏需要的高度（去掉上下空白）；一打字就还原系统高度
+        // 2.9.15：不再压低候选栏高度。压低后一打字要让系统把高度改回来：2.9.8 用的「冒充候选展开」会让九宫格进展开态
+        // （按键整片没了），2.9.9 换成只重问高度又改不回来（九宫格拼音行 / 候选行被挤扁、展开后多行候选是空的）。
+        // 现在高度始终是系统原值，工具栏贴底放，上面多出来的几 pt 是同色底
         gSharedOrigH = h;
-        if (!gSharedShrinkBroken && KKEmbedWanted() && !KKComposing() && !gLastExpanded) {
-            CGFloat t = KKSharedTargetH();
-            if (t >= 30 && h > t + 1) return t;
-        }
         return h;
     }
     if (h > 0 && !KKSharedMode() && KKEmbedWanted()) {
