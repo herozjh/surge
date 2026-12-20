@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.24"
+#define KKVERSION @"2.9.25"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3548,6 +3548,20 @@ static void KKLayoutBackdrop(UIView *bdv) {
         return;
     }
     BOOL inAssist = KKInAssist(bdv);
+    // 2.9.25：候选栏的系统背景（和候选栏同位置、同高，但挂在宿主下不在候选栏里）：不再单独铺一块直角面板，
+    // 键盘面板已经铺到候选栏顶了；它自己的系统底也藏掉，只剩一层
+    if (!inAssist && bdv.window) {
+        UIView *av2 = gAV;
+        if (av2.window == bdv.window && av2.bounds.size.height > 20) {
+            CGRect a = [av2 convertRect:av2.bounds toView:nil], m = [bdv convertRect:bdv.bounds toView:nil];
+            if (fabs(a.origin.y - m.origin.y) < 1.5 && fabs(a.size.height - m.size.height) < 1.5) {
+                if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+                CGFloat al = (gPanelUp > 0 && KKOn()) ? 0 : 1;
+                for (UIView *v in bdv.subviews) if (v.alpha != al) v.alpha = al;
+                return;
+            }
+        }
+    }
     if (inAssist && (gStyle26 || gPicTheme)) {   // 候选栏有我们自己的底（KKAssistBackground），这里不再画
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); for (UIView *v in bdv.subviews) v.alpha = 1; }
         return;
