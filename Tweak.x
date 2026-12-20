@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.48"
+#define KKVERSION @"2.9.49"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3834,6 +3834,21 @@ static void KKLayoutBackdrop(UIView *bdv) {
             CGFloat kbTop = CGRectIsEmpty(gKBFrame) ? mine.origin.y : MIN(gKBFrame.origin.y, mine.origin.y);
             // 2.9.35：上面贴着 App 的附件栏（网页的「完成」栏等）：圆角后面用这条栏的颜色，不透出后面的网页（黑白来回变）
             if (accV) st.hostColor = KKPixelOf(accV, CGPointMake(4, MAX(0, accV.bounds.size.height - 3)));
+            // 2.9.49：App 自己画在键盘后面的栏（信息输入栏 + App 图标行、网页「完成」栏）：在 App 的窗口里取面板顶上 2pt 那一点
+            if (!st.hostColor) {
+                CGFloat pt = avOK ? MIN(avf.origin.y, mine.origin.y) : mine.origin.y;
+                CGPoint sp = CGPointMake(CGRectGetMinX(mine) + 6, pt - 2);
+                NSArray *ws = [UIApplication.sharedApplication.windows sortedArrayUsingComparator:^NSComparisonResult(UIWindow *a, UIWindow *b) { return a.windowLevel > b.windowLevel ? NSOrderedAscending : (a.windowLevel < b.windowLevel ? NSOrderedDescending : NSOrderedSame); }];
+                for (UIWindow *w in ws) {
+                    if (w == bdv.window || w.hidden || w.alpha < 0.05) continue;
+                    NSString *cn = NSStringFromClass(w.class);
+                    if ([cn containsString:@"Keyboard"] || [cn containsString:@"TextEffects"]) continue;
+                    CGPoint lp = [w convertPoint:sp fromWindow:nil];
+                    if (!CGRectContainsPoint(w.bounds, lp)) continue;
+                    st.hostColor = KKPixelOf(w, lp);
+                    break;
+                }
+            }
             // 2.9.40：网页「完成」栏不一定在宿主里（BFS 找不到）：键盘整体顶边比面板高，就直接取键盘窗口里面板顶上 2pt 那一点画出来的颜色
             if (!st.hostColor && !CGRectIsEmpty(gKBFrame)) {
                 CGFloat topEdge = avOK ? MIN(avf.origin.y, mine.origin.y) : mine.origin.y;
