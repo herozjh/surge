@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.11"
+#define KKVERSION @"2.9.12"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3398,6 +3398,7 @@ static UIColor *KKSampleBehind(CGPoint screenPt, UITraitCollection *tc) {
 @property CGSize size;
 @property NSInteger gen;
 @property BOOL tb, dark, appAcc;
+@property CGFloat accTop;   // 2.9.12：贴在键盘顶上那条（App 栏 / 候选栏）的顶边（窗口坐标），没有 = 极大
 @property CGFloat avTop, avH;
 @property (strong) UIColor *hostColor;
 @end
@@ -3488,6 +3489,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
         st.gen = gPrefsGen; st.dark = dark; st.tb = tbOn; st.top = mine.origin.y; st.size = b.size; st.kb = gKBFrame;
         st.avTop = avf.origin.y; st.avH = avf.size.height;
         BOOL appAcc = NO;
+        st.accTop = CGFLOAT_MAX;
         // 候选栏贴在面板上方（或和面板上沿重叠）：面板顶部直角接上，圆角交给候选栏
         if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 3 && avf.origin.y < mine.origin.y - 3) appAcc = YES;
         // 在键盘窗口里找：有没有别的条（App 的附件栏）正好贴在键盘顶上
@@ -3500,7 +3502,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
                 if (v.hidden || v.alpha < 0.05 || [v isDescendantOfView:bdv]) continue;
                 if (![bdv isDescendantOfView:v]) {
                     CGRect f = [v convertRect:v.bounds toView:nil];
-                    if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; break; }
+                    if (f.size.height > 20 && f.size.width > 100 && fabs(CGRectGetMaxY(f) - top) < 3) { appAcc = YES; st.accTop = f.origin.y; break; }
                 }
                 [q addObjectsFromArray:v.subviews];   // 附件栏常包在一个大容器里，要往里找
             }
@@ -3539,6 +3541,28 @@ static void KKLayoutBackdrop(UIView *bdv) {
         if (rd.length) gDiagRound = rd;
     }
     // 键盘背后那层宿主默认是黑的，系统某些圆角/缝隙会漏出来：直角铺键盘同色，圆角铺 App 后面的颜色
+    // 2.9.12：顶部圆角统一切在宿主上：从「最上面那一块」（App 栏 / 候选栏 / 工具栏 / 面板，谁在最上谁算）的顶边开始切一个圆角遮罩，
+    // 以前面板、候选栏各自切圆角，信息这类 App 里谁在最上判断不一致，就出现一会儿直角一会儿圆角
+    if (host) {
+        CAShapeLayer *mk = [host.layer.mask isKindOfClass:CAShapeLayer.class] ? (CAShapeLayer *)host.layer.mask : nil;
+        BOOL ours = mk && [[mk valueForKey:@"kkMask"] boolValue];
+        // 只在面板上面还接着别的条时才切宿主（没接东西时面板自己切圆角；宿主遮罩会切掉第一排按键的放大气泡）
+        if (round && joined && bdv.window) {
+            CGFloat topW = mine.origin.y;
+            if (st.accTop < topW) topW = st.accTop;
+            if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 8 && avf.origin.y < topW) topW = avf.origin.y;
+            CGFloat topH = [host convertPoint:CGPointMake(0, topW) fromView:nil].y;
+            CGRect hb = host.bounds;
+            if (topH > hb.origin.y - 1 && topH < CGRectGetMaxY(hb) - 20) {
+                if (!mk || !ours) { mk = [CAShapeLayer layer]; [mk setValue:@YES forKey:@"kkMask"]; if (!host.layer.mask) host.layer.mask = mk; else mk = nil; }
+                if (mk) {
+                    mk.frame = hb;
+                    CGRect r = CGRectMake(hb.origin.x - hb.origin.x, topH - hb.origin.y, hb.size.width, hb.size.height - (topH - hb.origin.y) + 200);
+                    mk.path = [UIBezierPath bezierPathWithRoundedRect:r byRoundingCorners:UIRectCornerTopLeft | UIRectCornerTopRight cornerRadii:CGSizeMake(KKTopRadius(), KKTopRadius())].CGPath;
+                }
+            }
+        } else if (ours) host.layer.mask = nil;
+    }
     UIColor *hc = round ? st.hostColor : KKSquareHostColor();
     if (!inAssist && host && hc && host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
     ev.frame = panel.bounds; tint.frame = panel.bounds;
