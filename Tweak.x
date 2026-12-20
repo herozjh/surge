@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.66"
+#define KKVERSION @"2.9.67"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3896,7 +3896,7 @@ static void KKLayoutBackdrop(UIView *bdv) {
     if (panel.superview != bdv) [bdv addSubview:panel];
     if (!gBackdrops) gBackdrops = [NSHashTable weakObjectsHashTable];
     [gBackdrops addObject:bdv];
-    for (UIView *v in bdv.subviews) if (v != panel) v.alpha = 0;   // 藏起系统背景
+    for (UIView *v in bdv.subviews) if (v != panel && v.tag != 0x6B6B) v.alpha = 0;   // 藏起系统背景
     [bdv bringSubviewToFront:panel];
     CGRect b = bdv.bounds;
     UIView *ev = [panel viewWithTag:1], *tint = [panel viewWithTag:2];
@@ -4105,6 +4105,22 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 2.9.17：圆角时宿主不再铺 App 底色（弹出时会先冒一块），改成透明，圆角外面直接透出 App
     // 2.9.19：透明会露出系统后面的黑底（圆角外两块黑），还是铺 App 后面的颜色；弹出动画期间不铺（2.9.16）
     UIColor *hc = round ? st.hostColor : KKSquareHostColor();
+    // 2.9.67：圆角外两块用一条跟着面板走的色条垫在面板后面（挂在背景视图里，弹出动画时和键盘一起滑上来）。
+    // 以前只靠宿主底色，动画期间不铺（怕先冒一块），圆角旁先透出 App 后面的白底、停下后才变成上方颜色
+    {
+        static const void *kStrip = &kStrip;
+        UIView *strip = objc_getAssociatedObject(bdv, kStrip);
+        BOOL want = round && hc && mainKB && !inAssist && panel.layer.cornerRadius > 0.5;
+        if (want) {
+            if (!strip) { strip = [UIView new]; strip.tag = 0x6B6B; strip.userInteractionEnabled = NO; objc_setAssociatedObject(bdv, kStrip, strip, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            if (strip.superview != bdv) [bdv insertSubview:strip belowSubview:panel];
+            else if ([bdv.subviews indexOfObject:strip] > [bdv.subviews indexOfObject:panel]) [bdv insertSubview:strip belowSubview:panel];
+            CGRect sf = CGRectMake(0, panel.frame.origin.y, b.size.width, panel.layer.cornerRadius + 2);
+            if (!CGRectEqualToRect(strip.frame, sf)) strip.frame = sf;
+            if (strip.backgroundColor != hc) strip.backgroundColor = hc;
+            strip.alpha = 1; strip.hidden = NO;
+        } else if (strip) strip.hidden = YES;
+    }
     // 2.9.16：键盘弹出动画期间宿主不铺底色——宿主在终点位置不动、内容从下面滑上来，铺了底色就会先冒出一块（圆角）白底
     // 2.9.48：不再给整个宿主上色（宿主顶上可能是信息输入栏的透明占位，上色就把 App 画的输入栏盖掉了），
     // 改成宿主最底层垫一块色，只从面板顶（含候选栏）往下
