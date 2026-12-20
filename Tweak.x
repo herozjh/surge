@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.13"
+#define KKVERSION @"2.9.14"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1067,7 +1067,8 @@ static NSString *gPicKey;
 static CGSize gPicSize;
 static uint8_t gPicGrid[32 * 24 * 4];   // 32x24 平均色网格，给按键取色
 static BOOL gPicGridOK;
-static __weak UIView *gPicPanel;   // 2.9.13：铺图片的键盘面板（图片区域扩了要让它重排）
+static __weak UIView *gPicPanel;
+static __weak UIView *gMaskView;   // 2.9.14：切了顶部圆角遮罩的那个视图   // 2.9.13：铺图片的键盘面板（图片区域扩了要让它重排）
 static CGRect gPicU, gPicKB;         // 窗口坐标：图片铺满的区域（候选栏顶到屏幕底）/ 键盘面板（按键）区域
 static NSString *gPicGeo = @"";
 static void KKRedrawKeyplanes(void);
@@ -3558,25 +3559,36 @@ static void KKLayoutBackdrop(UIView *bdv) {
     // 键盘背后那层宿主默认是黑的，系统某些圆角/缝隙会漏出来：直角铺键盘同色，圆角铺 App 后面的颜色
     // 2.9.12：顶部圆角统一切在宿主上：从「最上面那一块」（App 栏 / 候选栏 / 工具栏 / 面板，谁在最上谁算）的顶边开始切一个圆角遮罩，
     // 以前面板、候选栏各自切圆角，信息这类 App 里谁在最上判断不一致，就出现一会儿直角一会儿圆角
-    if (host) {
-        CAShapeLayer *mk = [host.layer.mask isKindOfClass:CAShapeLayer.class] ? (CAShapeLayer *)host.layer.mask : nil;
-        BOOL ours = mk && [[mk valueForKey:@"kkMask"] boolValue];
-        // 只在面板上面还接着别的条时才切宿主（没接东西时面板自己切圆角；宿主遮罩会切掉第一排按键的放大气泡）
+    // 2.9.14：遮罩切在「包得住最上面那一条」的最近祖先上（网页「完成」栏等不一定在 InputSetHostView 里）；
+    // 最上沿也参考系统给的键盘整体顶边 gKBFrame（含 App 附件栏）
+    if (!inAssist) {
+        UIView *tgt = nil; CGFloat topW = mine.origin.y;
         if (round && joined && bdv.window) {
-            CGFloat topW = mine.origin.y;
             if (st.accTop < topW) topW = st.accTop;
             if (avOK && CGRectGetMaxY(avf) > mine.origin.y - 8 && avf.origin.y < topW) topW = avf.origin.y;
-            CGFloat topH = [host convertPoint:CGPointMake(0, topW) fromView:nil].y;
-            CGRect hb = host.bounds;
-            if (topH > hb.origin.y - 1 && topH < CGRectGetMaxY(hb) - 20) {
-                if (!mk || !ours) { mk = [CAShapeLayer layer]; [mk setValue:@YES forKey:@"kkMask"]; if (!host.layer.mask) host.layer.mask = mk; else mk = nil; }
-                if (mk) {
-                    mk.frame = hb;
-                    CGRect r = CGRectMake(hb.origin.x - hb.origin.x, topH - hb.origin.y, hb.size.width, hb.size.height - (topH - hb.origin.y) + 200);
-                    mk.path = [UIBezierPath bezierPathWithRoundedRect:r byRoundingCorners:UIRectCornerTopLeft | UIRectCornerTopRight cornerRadii:CGSizeMake(KKTopRadius(), KKTopRadius())].CGPath;
-                }
+            if (!CGRectIsEmpty(gKBFrame) && gKBFrame.origin.y < topW && mine.origin.y - gKBFrame.origin.y < 160) topW = gKBFrame.origin.y;
+            for (UIView *a = host ?: bdv.superview; a && ![a isKindOfClass:UIWindow.class]; a = a.superview) {
+                CGRect aw = [a convertRect:a.bounds toView:nil];
+                if (aw.origin.y > topW + 1 || aw.size.width < mine.size.width - 2) continue;
+                CALayer *m = a.layer.mask;
+                if (m && ![[m valueForKey:@"kkMask"] boolValue]) continue;   // 系统自己的遮罩不动
+                tgt = a; break;
             }
-        } else if (ours) host.layer.mask = nil;
+        }
+        UIView *old = gMaskView;
+        if (old && old != tgt && [[old.layer.mask valueForKey:@"kkMask"] boolValue]) old.layer.mask = nil;
+        gMaskView = tgt;
+        if (tgt) {
+            CAShapeLayer *mk = [tgt.layer.mask isKindOfClass:CAShapeLayer.class] ? (CAShapeLayer *)tgt.layer.mask : nil;
+            if (!mk) { mk = [CAShapeLayer layer]; [mk setValue:@YES forKey:@"kkMask"]; tgt.layer.mask = mk; }
+            CGRect hb = tgt.bounds;
+            CGFloat topH = [tgt convertPoint:CGPointMake(0, topW) fromView:nil].y - hb.origin.y;
+            mk.frame = hb;
+            CGRect r = CGRectMake(-200, topH, hb.size.width + 400, hb.size.height - topH + 400);
+            UIBezierPath *bp = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, topH, hb.size.width, hb.size.height - topH + 400) byRoundingCorners:UIRectCornerTopLeft | UIRectCornerTopRight cornerRadii:CGSizeMake(KKTopRadius(), KKTopRadius())];
+            (void)r;
+            mk.path = bp.CGPath;
+        }
     }
     UIColor *hc = round ? st.hostColor : KKSquareHostColor();
     if (!inAssist && host && hc && host.backgroundColor != hc) { KKSaveBg(host); host.backgroundColor = hc; }
