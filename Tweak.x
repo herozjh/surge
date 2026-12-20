@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.22"
+#define KKVERSION @"2.10.23"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1384,7 +1384,7 @@ static NSArray *KKPillColors(void) {
     // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
     UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
     NSArray *pg = gPicTheme ? KKPicKeyGrad(NO) : nil;   // 2.10.3：奶油渐变：工具栏按钮同字母键色，图标主色（暗图白）
-    if (pg) pic = [UIColor colorWithWhite:1 alpha:gPicDark ? 0.16 : 0.42];   // 2.10.21：玻璃（UIKit 视图可真半透明），图标主色
+    if (pg) pic = [UIColor colorWithWhite:1 alpha:gPicDark ? 0.10 : 0.25];   // 2.10.21：玻璃（UIKit 视图可真半透明），图标主色
     UIColor *picFg = pg ? (gPicDark ? UIColor.whiteColor : KKPicAccent()) : nil;
     // 2.10.20：第三方键盘时底栏按钮按默认主题（用户要，IMG_3473）：画面主题色只在系统键盘时用（取色时判断）
     UIColor *bg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -1411,8 +1411,8 @@ static void KKKeyFace(UIView *v) {
     v.layer.shadowColor = UIColor.blackColor.CGColor;
     v.layer.shadowOpacity = (gStyle26 || gPicTheme) ? 0 : 0.30;   // 2.10.21：iOS 26 无阴影
     BOOL glass = gPicTheme && !KKExtKB();
-    v.layer.borderWidth = glass ? 1 : 0;
-    v.layer.borderColor = [UIColor colorWithWhite:1 alpha:gPicDark ? 0.35 : 0.75].CGColor;
+    v.layer.borderWidth = glass ? 1.5 : 0;
+    v.layer.borderColor = [UIColor colorWithWhite:1 alpha:gPicDark ? 0.45 : 0.95].CGColor;
     v.layer.shadowOffset = CGSizeMake(0, 1);
     v.layer.shadowRadius = 0;
 }
@@ -3374,12 +3374,13 @@ static void KKSetTraitFlag(id o, SEL s, BOOL on) { KKSetTraitNumber(o, s, on ? 1
 static void KKStripShadowOne(UIKBRenderTraits *t) {
     if (!t || ![t respondsToSelector:@selector(renderEffects)] || ![t respondsToSelector:@selector(removeAllRenderEffects)]) return;
     Class sh = %c(UIKBShadowEffect);
+    Class ed = gPicTheme ? objc_getClass("UIKBEdgeEffect") : Nil;   // 2.10.23：键底那条深色边是 UIKBEdgeEffect（推断，IMG_3476 键下 2px #A0A9B6），画面主题一起去
     NSArray *all = [t.renderEffects copy] ?: @[];
     BOOL has = NO;
-    for (id e in all) if (sh && [e isKindOfClass:sh]) { has = YES; break; }
+    for (id e in all) if ((sh && [e isKindOfClass:sh]) || (ed && [e isKindOfClass:ed])) { has = YES; break; }
     if (!has) return;
     [t removeAllRenderEffects];
-    for (id e in all) if (!(sh && [e isKindOfClass:sh])) [t addRenderEffect:e];
+    for (id e in all) if (!((sh && [e isKindOfClass:sh]) || (ed && [e isKindOfClass:ed]))) [t addRenderEffect:e];
 }
 static void KKStripShadow(UIKBRenderTraits *t) { KKStripShadowOne(t); }
 
@@ -3615,9 +3616,9 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
     } else if (fallback) { CGContextSetFillColorWithColor(cx, fallback.CGColor); CGContextFillRect(cx, r); }
     UIColor *ac = KKPicAccent();
     if (ac) { CGContextSetFillColorWithColor(cx, [(gPicDark ? ac : KKMix(ac, UIColor.whiteColor, 0.6)) colorWithAlphaComponent:0.35].CGColor); CGContextFillRect(cx, r); }
-    CGContextSetFillColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.16 : 0.42].CGColor); CGContextFillRect(cx, r);
-    // 顶部高光：上半部白色由 0.22（暗 0.10）渐到 0
-    CGFloat a0 = gPicDark ? 0.10 : 0.22;
+    CGContextSetFillColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.10 : 0.20].CGColor); CGContextFillRect(cx, r);   // 2.10.23：白玻璃减薄，透出底图
+    // 顶部高光：上半部白色由 0.45（暗 0.18）渐到 0（2.10.23 加强）
+    CGFloat a0 = gPicDark ? 0.18 : 0.45;
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     CGFloat comps[8] = {1, 1, 1, a0, 1, 1, 1, 0}; CGFloat locs[2] = {0, 1};
     CGGradientRef hg = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
@@ -3627,11 +3628,23 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
         CGGradientRelease(hg);
     }
     // 细白边
-    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(r, 0.5, 0.5), 8, 8, NULL);
+    // 2.10.23：玻璃边——外圈白亮边 1.5pt（上沿最亮）+ 下沿内侧淡暗边，像折射
+    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(r, 0.75, 0.75), 8, 8, NULL);
+    CGContextSaveGState(cx);
     CGContextAddPath(cx, path);
-    CGContextSetStrokeColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.35 : 0.75].CGColor);
+    CGContextSetStrokeColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.45 : 0.95].CGColor);
+    CGContextSetLineWidth(cx, 1.5);
+    CGContextStrokePath(cx);
+    CGContextRestoreGState(cx);
+    CGContextSaveGState(cx);
+    CGContextClipToRect(cx, CGRectMake(r.origin.x, CGRectGetMaxY(r) - r.size.height * 0.35, r.size.width, r.size.height * 0.35));
+    CGPathRef p2 = CGPathCreateWithRoundedRect(CGRectInset(r, 2, 2), 7, 7, NULL);
+    CGContextAddPath(cx, p2);
+    CGContextSetStrokeColorWithColor(cx, [UIColor colorWithWhite:0 alpha:gPicDark ? 0.18 : 0.08].CGColor);
     CGContextSetLineWidth(cx, 1);
     CGContextStrokePath(cx);
+    CGPathRelease(p2);
+    CGContextRestoreGState(cx);
     CGPathRelease(path);
 }
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
