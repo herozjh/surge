@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.28"
+#define KKVERSION @"2.9.29"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -133,6 +133,7 @@ static BOOL gUnsandboxed;   // SpringBoard、设置：能直接读 cfprefsd
 static BOOL gPrefsFileOK;
 static NSTimeInterval gPrefsMTime;
 static BOOL gToolbarHidden;   // 用户临时隐藏工具栏
+static CGFloat gKeyCellH, gKeyVisH;   // 2.9.29：键盘最上一排键的整格高 / 看得见的键高（工具栏、底栏按钮跟它一样高）
 static NSInteger gPrefsGen;   // 设置变化计数，用于缓存失效（每次 KKLoadPrefs 加一）
 // 由设置算出来的常用值（KKLoadPrefs 里算一次，热路径直接读）
 static BOOL gDebug, gOn, gStyle26, gCandFontOn;
@@ -1523,6 +1524,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count);
 // 工具栏一行的目标高度：紧凑 42 / 标准 48 / 宽松 56（按钮上下各留 4 / 7 / 11）
 static CGFloat KKRowTarget(void) { NSInteger z = [KKP(@"ToolbarHeight") integerValue]; return z == 2 ? 56 : (z == 1 ? 48 : 42); }
 static CGFloat KKRowH(void) {
+    if (gKeyCellH >= 36) return gKeyCellH;   // 2.9.29：工具栏一行 = 键盘一行的高度
     if (KKSharedMode() && gSharedRowH > 20) return gSharedRowH / KKToolbarRowCountFor(gToolbarItems.count);   // 自动换行时按动态行数均分
     return [KKP(@"ToolbarStyle") integerValue] == 0 ? KKRowTarget() + 2 : 40;
 }
@@ -1532,7 +1534,7 @@ static CGFloat KKSharedTargetH(void) {
     NSInteger fit = (NSInteger)((gToolbarItems.count + 9) / 10);
     return KKRowTarget() * MAX(want, MAX(fit, 1));
 }
-static CGFloat KKBtnH(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 42 : (z == 1 ? 38 : 34); }   // 小/中/大
+static CGFloat KKBtnH(void) { if (gKeyVisH >= 28) return gKeyVisH; NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 42 : (z == 1 ? 38 : 34); }   // 小/中/大
 static CGFloat KKBtnIcon(void) { NSInteger z = [KKP(@"ToolbarBtnSize") integerValue]; return z == 2 ? 19 : (z == 1 ? 17.5 : 16); }
 static NSInteger KKRowCount(void) { if (KKSharedMode()) return (gSharedRowH >= 70 && [KKP(@"ToolbarRows") integerValue] >= 2) ? 2 : 1;  /* 共用时按设置的行数，地方不够就一行 */ NSInteger n = [KKP(@"ToolbarRows") integerValue]; return MIN(MAX(n, 1), 3); }
 
@@ -1638,6 +1640,7 @@ static NSInteger KKToolbarRowCountFor(NSUInteger count) {
         NSMutableArray<KKButton *> *bs = [NSMutableArray array];
         CGFloat total = 0;
         if (cols) {   // 2.9.21：逐个对齐到键盘最上一排的键（同 x、同宽）；最后一行放不下的接着往右排（可滑动）
+            if (i == 0) gToolbarBtnW = cols[0].CGRectValue.size.width;   // 底栏按钮同宽
             NSUInteger end = (i == n - 1) ? items.count : to;
             CGFloat cx = 0, cw = 0;
             for (NSUInteger k = from; k < end; k++) {
@@ -3526,6 +3529,14 @@ static void KKAlignToTopRow(KKToolbar *tb) {
         if (row.count >= 3 && row.count <= 14) {
             cols = [NSMutableArray array];
             // 2.9.28：键的 frame 是整格（含键间空隙），往里缩 3pt 才是看得见的键，按钮之间留出和按键一样的空隙
+            {
+                CGFloat ch = round(((NSValue *)row.firstObject).CGRectValue.size.height);
+                if (ch >= 36 && ch <= 80 && fabs(ch - gKeyCellH) > 0.5) {
+                    gKeyCellH = ch; gKeyVisH = MAX(28, ch - 12);
+                    gPrefsGen++;   // 工具栏、底栏按新高度重建
+                    dispatch_async(dispatch_get_main_queue(), ^{ KKRefreshAssistHeight(); for (UIView *d in gDocks.allObjects) [d setNeedsLayout]; });
+                }
+            }
             for (NSValue *v in row) { CGRect r = [ls convertRect:v.CGRectValue toView:tb]; r = CGRectInset(r, 3, 0); [cols addObject:[NSValue valueWithCGRect:CGRectMake(round(r.origin.x), 0, round(r.size.width), 0)]]; }
         }
     } @catch (NSException *e) {}
