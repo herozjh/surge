@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.68"
+#define KKVERSION @"2.9.69"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4228,7 +4228,7 @@ static void KKDiagDump(NSString *bid) {
     // 2.9.9 诊断：在 设置 / SpringBoard 里弹键盘 2 秒后，把配色相关状态写到 /Library/KeyKit/diag.txt（jbroot 下，用 Filza 看）
     BOOL sms = [bid isEqualToString:@"com.apple.MobileSMS"];   // 2.9.47：信息里也写（沙盒写不了文件，放剪贴板）
     static BOOL dumped;   // 2.9.64：信息 / Safari 冷启动第一次弹出，把时间线放剪贴板（每次启动一次）
-    BOOL smsDiag = (sms || [bid isEqualToString:@"com.apple.mobilesafari"] || [bid.lowercaseString hasSuffix:@"minh-ton.reynard"]) && !dumped && gDiagT0 > 0;   // 2.9.65：启动时换输入法通知先触发、键盘还没弹，不算
+    BOOL smsDiag = (sms || [bid isEqualToString:@"com.apple.mobilesafari"] || [bid.lowercaseString hasSuffix:@"minh-ton.reynard"] || [bid isEqualToString:@"com.tencent.xin"]) && !dumped && gDiagT0 > 0;   // 2.9.65：启动时换输入法通知先触发、键盘还没弹，不算
     if (smsDiag) dumped = YES;
     if (gUnsandboxed || smsDiag) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
