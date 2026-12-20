@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.46"
+#define KKVERSION @"2.9.47"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4026,11 +4026,10 @@ static void KKStartIdleTimer(void) {
     KKUpdateIdle();
 }
 
-static void KKKeyboardDidShow(NSString *bid) {
-    gSharedShrinkBroken = NO;   // 2.9.9：每次弹键盘重新试，不再整个进程卡在「放弃压低」
-    KKStartIdleTimer();
+static void KKDiagDump(NSString *bid) {
     // 2.9.9 诊断：在 设置 / SpringBoard 里弹键盘 2 秒后，把配色相关状态写到 /Library/KeyKit/diag.txt（jbroot 下，用 Filza 看）
-    if (gUnsandboxed) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    BOOL sms = [bid isEqualToString:@"com.apple.MobileSMS"];   // 2.9.47：信息里也写（沙盒写不了文件，放剪贴板）
+    if (gUnsandboxed || sms) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             Class r = objc_getClass("UIKBRenderer");
             NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@  %@  %@\n", KKVERSION, bid, [NSDate date]];
@@ -4055,15 +4054,15 @@ static void KKKeyboardDidShow(NSString *bid) {
                     UIEdgeInsets e = ((UIEdgeInsets (*)(id, SEL, long long, id))objc_msgSend)(ki, NSSelectorFromString(@"deviceSpecificPaddingForInterfaceOrientation:inputMode:"), 1, nil);
                     [d appendFormat:@"padding(hooked) t%.0f l%.0f b%.0f r%.0f  EmbedH=%.0f KBFrame=%@\n", e.top, e.left, e.bottom, e.right, KKEmbedH(), NSStringFromCGRect(gKBFrame)];
                 } @catch (NSException *e2) {}
-                UIView *root = gStar.window;
+                UIView *root = gStar.window ?: gAV.window;
                 __block NSUInteger lines = 0;
                 __block void (^dump)(UIView *, int);
                 void (^dumpImpl)(UIView *, int) = ^(UIView *v, int dep) {
-                    if (lines > 300 || dep > 16) return;
+                    if (lines > 450 || dep > 18) return;
                     NSString *cn = NSStringFromClass(v.class);
                     if ([cn hasPrefix:@"UIKBKeyView"] || [cn isEqualToString:@"KKButton"] || [cn hasPrefix:@"UIImageView"] || [cn hasPrefix:@"UILabel"]) return;
                     CGRect r = v.window ? [v convertRect:v.bounds toView:nil] : v.frame;
-                    [d appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@%@\n", [@"" stringByPaddingToLength:dep * 2 withString:@" " startingAtIndex:0], cn, r.origin.x, r.origin.y, r.size.width, r.size.height, v.hidden ? @" H" : @"", v.clipsToBounds ? @" C" : @""];
+                    [d appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@%@%@%@\n", [@"" stringByPaddingToLength:dep * 2 withString:@" " startingAtIndex:0], cn, r.origin.x, r.origin.y, r.size.width, r.size.height, v.hidden ? @" H" : @"", v.clipsToBounds ? @" C" : @"", v.alpha < 0.99 ? [NSString stringWithFormat:@" a%.2f", v.alpha] : @"", v.layer.mask ? @" M" : @""];
                     lines++;
                     for (UIView *c in v.subviews) dump(c, dep + 1);
                 };
@@ -4078,9 +4077,15 @@ static void KKKeyboardDidShow(NSString *bid) {
                 id sh = [k0 respondsToSelector:@selector(shape)] ? [k0 performSelector:@selector(shape)] : nil;
                 [d appendFormat:@"\n键 %@ frame %@ padded %@ shape.frame %@ shape.padded %@ → cell %.1f vis %.1f insetX %.1f\n", k0.name, NSStringFromCGRect(k0.frame), NSStringFromCGRect(KKRectOf(k0, @selector(paddedFrame))), NSStringFromCGRect(KKRectOf(sh, @selector(frame))), NSStringFromCGRect(KKRectOf(sh, @selector(paddedFrame))), gKeyCellH, gKeyVisH, gKeyVisInsetX];
             } @catch (NSException *e) {}
-            [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            if (gUnsandboxed) [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            else UIPasteboard.generalPasteboard.string = d;
         } @catch (NSException *e) {}
     });
+}
+static void KKKeyboardDidShow(NSString *bid) {
+    gSharedShrinkBroken = NO;   // 2.9.9：每次弹键盘重新试，不再整个进程卡在「放弃压低」
+    KKStartIdleTimer();
+    KKDiagDump(bid);
     if (gSB) return;
     // 键盘弹出时候选栏高度没算上（App 先弹键盘后设焦点）：等弹完补算一次，每个输入框只补一次
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -4182,6 +4187,7 @@ static void KKKeyboardDidShow(NSString *bid) {
             for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
             [gAV setNeedsLayout];
             KKNoteToolbarShowing();
+            KKDiagDump(bid);   // 2.9.47：切换输入法后也写一次诊断
         }];
         [nc addObserverForName:UIKeyboardDidShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBAnimating = NO;
