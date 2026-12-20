@@ -3653,38 +3653,38 @@ static void KKTintEnd(CGContextRef ctx, UIColor *c) {
 }
 - (BOOL)_drawKeyString:(id)str inRect:(CGRect)r withStyle:(id)st {
     UIColor *c = nil; NSString *orig = nil, *saved = nil;
-    if ([st respondsToSelector:@selector(textColor)]) { saved = [st textColor]; c = KKFGParse(saved, &orig); }
+    if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
-    if (!ctx) { if (c) [st setTextColor:orig]; BOOL ok = %orig; if (c) [st setTextColor:saved]; return ok; }
-    [st setTextColor:orig];
+    if (!ctx) { if (c) [(UIKBTextStyle *)st setTextColor:orig]; BOOL ok = %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return ok; }
+    [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     BOOL ok = %orig;
     KKTintEnd(ctx, c);
-    [st setTextColor:saved];
+    [(UIKBTextStyle *)st setTextColor:saved];
     return ok;
 }
 - (BOOL)_drawSingleSymbol:(id)str inRect:(CGRect)r withStyle:(id)st {
     UIColor *c = nil; NSString *orig = nil, *saved = nil;
-    if ([st respondsToSelector:@selector(textColor)]) { saved = [st textColor]; c = KKFGParse(saved, &orig); }
+    if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
-    if (!ctx) { if (c) [st setTextColor:orig]; BOOL ok = %orig; if (c) [st setTextColor:saved]; return ok; }
-    [st setTextColor:orig];
+    if (!ctx) { if (c) [(UIKBTextStyle *)st setTextColor:orig]; BOOL ok = %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return ok; }
+    [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     BOOL ok = %orig;
     KKTintEnd(ctx, c);
-    [st setTextColor:saved];
+    [(UIKBTextStyle *)st setTextColor:saved];
     return ok;
 }
 - (void)_drawKeyImage:(id)img inRect:(CGRect)r withStyle:(id)st force1xImages:(BOOL)f1 flipHorizontally:(BOOL)fh {
     UIColor *c = nil; NSString *orig = nil, *saved = nil;
-    if ([st respondsToSelector:@selector(textColor)]) { saved = [st textColor]; c = KKFGParse(saved, &orig); }
+    if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     CGContextRef ctx = c ? KKRendererCtx(self) : NULL;
-    if (!ctx) { if (c) [st setTextColor:orig]; %orig; if (c) [st setTextColor:saved]; return; }
-    [st setTextColor:orig];
+    if (!ctx) { if (c) [(UIKBTextStyle *)st setTextColor:orig]; %orig; if (c) [(UIKBTextStyle *)st setTextColor:saved]; return; }
+    [(UIKBTextStyle *)st setTextColor:orig];
     KKTintBegin(ctx);
     %orig;
     KKTintEnd(ctx, c);
-    [st setTextColor:saved];
+    [(UIKBTextStyle *)st setTextColor:saved];
 }
 %end
 %end
