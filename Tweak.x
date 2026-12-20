@@ -146,6 +146,7 @@ static NSObject *gPicLock;
 static unsigned long long KKHash64(NSString *str);
 static void KKFD(NSString *k);
 static void KKFDGrid(UIView *v);
+static void KKFDRedump(void);
 static BOOL KKPicLoad(void);
 static BOOL gFuncGrey;         // 功能键颜色：灰色（旧样式）；默认与字母键相同
 static BOOL gSafeMode;   // 安全模式：不接管长按/滑键触摸、不改按键渲染（排查用）
@@ -2478,7 +2479,7 @@ static void KKGridBG(UIView *v) {
         }
     }
     KKFD([NSString stringWithFormat:@"grid h=%.0f want=%d pic=%d cg=%d ext=%d", v.bounds.size.height, want, gPicTheme ? 1 : 0, gPicCG != NULL, KKExtKBNow()]);
-    { static CGFloat lastH = -1; CGFloat h = v.bounds.size.height; if (fabs(h - lastH) > 20 && lastH >= 0) { gFDScheduled = NO; KKFDSchedule(); } lastH = h; }
+    { static CGFloat lastH = -1; CGFloat h = v.bounds.size.height; if (fabs(h - lastH) > 20 && lastH >= 0) KKFDRedump(); lastH = h; }
     if (v.bounds.size.height > 150) KKFDGrid(v);
     NSMutableArray *hid = objc_getAssociatedObject(v, kKKGridHidKey);
     if (!want) {
@@ -3932,6 +3933,7 @@ static void KKFDDraw(id r, NSString *what) {
     } @catch (NSException *e) {}
 }
 static void KKFDSchedule(void);
+static void KKFDRedump(void) { gFDScheduled = NO; KKFDSchedule(); }
 static BOOL gFDGridDone;
 static void KKFDGrid(UIView *v) {
     if (gFDGridDone) return; gFDGridDone = YES;
