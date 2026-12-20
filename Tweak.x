@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.83"
+#define KKVERSION @"2.9.84"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1471,6 +1471,7 @@ static NSHashTable *gBackdrops;
 static CGFloat gSysKBH;            // 最近一次系统键盘的总高度
 static CGFloat gExtHoldH;          // 切到第三方时要保持的高度（0 = 不保持）
 static CFAbsoluteTime gExtHoldAt;
+static CGFloat gExtExtra;          // 2.9.84：保持期间实际补上的底边距
 // 2.9.77：只认第三方键盘的那个容器（里面是 _UISizeTrackingView / 远程视图），切换瞬间系统键盘的旧容器（233）还在，量它会多补 → 先冲高 60
 static CGFloat KKCompatH(void) {
     static Class cc, st; if (!cc) { cc = objc_getClass("_UIKBCompatInputView"); st = objc_getClass("_UISizeTrackingView"); }
@@ -2857,7 +2858,8 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
             static CGFloat mem = -1; if (mem < 0) mem = [[NSUserDefaults standardUserDefaults] doubleForKey:ck];
             if (ch > 240 && fabs(ch - mem) > 0.5) { mem = ch; [[NSUserDefaults standardUserDefaults] setDouble:ch forKey:ck]; }
             if (ch <= 0) ch = mem > 0 ? mem : -1;   // 第三方容器还没建：按上次见过的第三方内容高度
-            if (ch > 0) { CGFloat extra = gExtHoldH - (ch + e.bottom); if (extra > 0.5 && extra < 150) e.bottom += extra; }
+            gExtExtra = 0;
+            if (ch > 0) { CGFloat extra = gExtHoldH - (ch + e.bottom); if (extra > 0.5 && extra < 150) { e.bottom += extra; gExtExtra = extra; } }
             KKTL([NSString stringWithFormat:@"保持 ch%.0f b%.0f", ch, e.bottom]);
             return e;
         }
@@ -4491,7 +4493,15 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
-            if (gExtKB && gSysKBH > 0 && KKOn()) { gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); } else gExtHoldH = 0;
+            if (gExtKB && gSysKBH > 0 && KKOn()) {
+                gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
+                // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
+                // 保持结束时还补着就让系统重排一次
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    gExtHoldH = 0;
+                    if (gExtExtra > 0.5 && KKExtKBNow()) { gExtExtra = 0; KKTL(@"保持结束重排"); [KKInputResponder() reloadInputViews]; }
+                });
+            } else gExtHoldH = 0;
             if (gExtKB && gDiagT0 > 0) { gSwitchAt = CFAbsoluteTimeGetCurrent(); gDiagTLDone = NO; gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; KKTL([NSString stringWithFormat:@"切到第三方 kb%@", NSStringFromCGRect(gKBFrame)]); }
             if (gExtKB) { KKRestoreSystemViews(); for (UIView *b in gBackdrops.allObjects) for (UIView *v in b.subviews) if (v.tag == 0x6B6B) v.hidden = YES; } else KKSettle(0.45);
             // 2.9.62：切换输入法时整块键盘窗口淡入淡出一下（讯飞 / 系统键盘高度不同，直接换太生硬）
