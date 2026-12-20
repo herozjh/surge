@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.15"
+#define KKVERSION @"2.10.16"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -144,6 +144,8 @@ static int gKBLight = -1;      // 键盘渲染看到的浅/深色外观（1 浅 
 static BOOL gPicCustomDark;    // 自定义背景图算出来的深浅
 static NSObject *gPicLock;
 static unsigned long long KKHash64(NSString *str);
+static void KKFD(NSString *k);
+static void KKFDGrid(UIView *v);
 static BOOL KKPicLoad(void);
 static BOOL gFuncGrey;         // 功能键颜色：灰色（旧样式）；默认与字母键相同
 static BOOL gSafeMode;   // 安全模式：不接管长按/滑键触摸、不改按键渲染（排查用）
@@ -1232,7 +1234,7 @@ static void KKPicComputeAccent(void) {
     else {
         UIColor *raw = [UIColor colorWithRed:binR[best] / bs green:binG[best] / bs blue:binB[best] / bs alpha:1];
         CGFloat h = 0, sa = 0, br = 0, al = 1; [raw getHue:&h saturation:&sa brightness:&br alpha:&al];
-        sa = MIN(MAX(sa, 0.40), 0.70); br = gPicDark ? 0.72 : 0.68;
+        sa = MIN(MAX(sa, 0.60), 0.80); br = gPicDark ? 0.74 : 0.66;   // 2.10.16：对照预览左列取色，原来太灰
         c = [UIColor colorWithHue:h saturation:sa brightness:br alpha:1];
     }
     CGFloat r = 0, g = 0, b = 0, a = 1; [c getRed:&r green:&g blue:&b alpha:&a];
@@ -1243,8 +1245,8 @@ static UIColor *KKPicAccent(void) { return gPicAccOK ? [UIColor colorWithRed:gPi
 static NSArray *KKPicKeyGrad(BOOL func) {
     UIColor *ac = KKPicAccent(); if (!ac) return nil;
     UIColor *W = UIColor.whiteColor, *K = UIColor.blackColor;
-    if (func) return @[KKMix(ac, W, gPicDark ? 0.10 : 0.30), KKMix(ac, K, gPicDark ? 0.25 : 0.10)];   // 用户确认要预览图左列：功能键深一档
-    return gPicDark ? @[KKMix(ac, W, 0.10), KKMix(ac, K, 0.40)] : @[KKMix(ac, W, 0.85), KKMix(ac, W, 0.65)];
+    if (func) return @[KKMix(ac, W, gPicDark ? 0.10 : 0.18), KKMix(ac, K, gPicDark ? 0.25 : 0.12)];   // 用户确认要预览图左列：功能键深一档
+    return gPicDark ? @[KKMix(ac, W, 0.10), KKMix(ac, K, 0.40)] : @[KKMix(ac, W, 0.80), KKMix(ac, W, 0.70)];
 }
 static UIColor *KKPicCharFg(void) { UIColor *ac = KKPicAccent(); return (gPicDark || !ac) ? UIColor.whiteColor : KKMix(ac, UIColor.blackColor, 0.70); }
 static UIColor *KKPicKeyColor(CGRect f, BOOL greyFunc) {
@@ -1381,7 +1383,7 @@ static NSArray *KKPillColors(void) {
     // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
     UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
     NSArray *pg = gPicTheme ? KKPicKeyGrad(NO) : nil;   // 2.10.3：奶油渐变：工具栏按钮同字母键色，图标主色（暗图白）
-    if (pg) pic = KKRGB(gPicDark ? 0x3E3E40 : 0xFFFFFF);   // 2.10.7：同按键（默认白 / 深灰），图标主色
+    if (pg) pic = KKMix(pg[0], pg[1], 0.5);   // 2.10.16：同字母键色（预览左列），图标主色
     UIColor *picFg = pg ? (gPicDark ? UIColor.whiteColor : KKPicAccent()) : nil;
     if (picFg && !tl) tl = picFg;
     if (picFg && !td) td = picFg;
@@ -2465,7 +2467,18 @@ static void KKGridBG(UIView *v) {
         if ((__bridge CGImageRef)pv.layer.contents != gPicCG) pv.layer.contents = (__bridge id)gPicCG;
         pv.alpha = KKPicOpacity();
         if (v.window) pv.layer.contentsRect = KKPicContentsRect([v convertRect:v.bounds toView:nil]);
+        CALayer *tl = nil; for (CALayer *l in pv.layer.sublayers) if ([l.name isEqualToString:@"kktint"]) tl = l;
+        UIColor *ac = KKPicAccent();
+        if (ac) {
+            if (!tl) { tl = [CALayer layer]; tl.name = @"kktint"; [pv.layer addSublayer:tl]; }
+            [CATransaction begin]; [CATransaction setDisableActions:YES];
+            tl.frame = pv.bounds;
+            tl.backgroundColor = [(gPicDark ? ac : KKMix(ac, UIColor.whiteColor, 0.6)) colorWithAlphaComponent:0.35].CGColor;
+            [CATransaction commit];
+        }
     }
+    KKFD([NSString stringWithFormat:@"grid h=%.0f want=%d pic=%d cg=%d ext=%d", v.bounds.size.height, want, gPicTheme ? 1 : 0, gPicCG != NULL, KKExtKBNow()]);
+    if (v.bounds.size.height > 150) KKFDGrid(v);
     NSMutableArray *hid = objc_getAssociatedObject(v, kKKGridHidKey);
     if (!want) {
         if (hid) { for (UIView *h in hid) h.hidden = NO; objc_setAssociatedObject(v, kKKGridHidKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); v.backgroundColor = nil; }
@@ -3551,7 +3564,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         // 自定义配色里，中文键盘的空格按功能键配色；iOS 26 默认色里空格永远同字母键
         BOOL func = cls == 1 || (space && KKIsFuncKey(@"space", key, kp));
         BOOL ret = [kid isEqualToString:@"return"];
-        BOOL blue = ret && (gStyle26 || gPicTheme) && KKTraitsBlue(t, light);
+        BOOL blue = ret && (((gStyle26 || gPicTheme) && KKTraitsBlue(t, light)) || (gPicTheme && KKPicAccent() != nil));   // 2.10.16：画面主题所有回车（换行/前往）都用主色
         UIKBGradient *g = nil; NSString *fg = nil; BOOL pic = NO; NSString *tag = @"";
         if (gPicTheme && !blue) {   /* 2.10.8 诊断：恢复彩色键以复现灰度 */   // 2.10.7：用户要画面主题按键像默认（白 / 深色 #3E3E40）：彩色键会被画进灰度位图变灰（IMG_3463）
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
@@ -3916,6 +3929,21 @@ static void KKFDDraw(id r, NSString *what) {
         CGContextRef cur = UIGraphicsGetCurrentContext();
         KKFD([NSString stringWithFormat:@"draw %@ cur=%d fmt=%lld force=%lld marked=%d", what, KKCtxKind(cur), KKFmtIvar(r, "_contentColorFormat"), KKFmtIvar(r, "_forceColorFormat"), objc_getAssociatedObject(r, kKKHasColorKey) != nil]);
     } @catch (NSException *e) {}
+}
+static void KKFDSchedule(void);
+static BOOL gFDGridDone;
+static void KKFDGrid(UIView *v) {
+    if (gFDGridDone) return; gFDGridDone = YES;
+    NSMutableString *ch = [NSMutableString string];
+    for (UIView *p = v; p && ch.length < 1500; p = p.superview) {
+        CGFloat w = -1, a = 0; if (p.backgroundColor) [p.backgroundColor getWhite:&w alpha:&a];
+        [ch appendFormat:@"%@ %.0fx%.0f%@%@ | ", NSStringFromClass(p.class), p.bounds.size.width, p.bounds.size.height, p.hidden ? @" H" : @"", a > 0.01 ? [NSString stringWithFormat:@" bg%.2f/%.2f", w, a] : @""];
+    }
+    NSMutableString *sub = [NSMutableString string];
+    for (UIView *c in v.subviews) [sub appendFormat:@"%@%@ %.0fx%.0f, ", NSStringFromClass(c.class), c.hidden ? @"(H)" : @"", c.bounds.size.width, c.bounds.size.height];
+    KKFD([NSString stringWithFormat:@"gridchain %@", ch]);
+    KKFD([NSString stringWithFormat:@"gridsubs %@", sub]);
+    gFDScheduled = NO; KKFDSchedule();
 }
 static void KKFDSchedule(void) {
     if (gFDScheduled || gSB || ![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.mobilesafari"]) return; gFDScheduled = YES;
