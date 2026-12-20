@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.20"
+#define KKVERSION @"2.10.21"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1384,7 +1384,7 @@ static NSArray *KKPillColors(void) {
     // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
     UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
     NSArray *pg = gPicTheme ? KKPicKeyGrad(NO) : nil;   // 2.10.3：奶油渐变：工具栏按钮同字母键色，图标主色（暗图白）
-    if (pg) pic = KKMix(pg[0], pg[1], 0.5);   // 2.10.16：同字母键色（预览左列），图标主色
+    if (pg) pic = [UIColor colorWithWhite:1 alpha:gPicDark ? 0.16 : 0.42];   // 2.10.21：玻璃（UIKit 视图可真半透明），图标主色
     UIColor *picFg = pg ? (gPicDark ? UIColor.whiteColor : KKPicAccent()) : nil;
     // 2.10.20：第三方键盘时底栏按钮按默认主题（用户要，IMG_3473）：画面主题色只在系统键盘时用（取色时判断）
     UIColor *bg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -1409,7 +1409,10 @@ static void KKKeyFace(UIView *v) {
     v.layer.cornerRadius = (gStyle26 || gPicTheme || KKB(@"KeyRound")) ? 8.5 : 5.5;
     v.layer.cornerCurve = kCACornerCurveContinuous;
     v.layer.shadowColor = UIColor.blackColor.CGColor;
-    v.layer.shadowOpacity = gPicTheme ? 0.18 : 0.30;
+    v.layer.shadowOpacity = (gStyle26 || gPicTheme) ? 0 : 0.30;   // 2.10.21：iOS 26 无阴影
+    BOOL glass = gPicTheme && !KKExtKB();
+    v.layer.borderWidth = glass ? 1 : 0;
+    v.layer.borderColor = [UIColor colorWithWhite:1 alpha:gPicDark ? 0.35 : 0.75].CGColor;
     v.layer.shadowOffset = CGSizeMake(0, 1);
     v.layer.shadowRadius = 0;
 }
@@ -3559,6 +3562,65 @@ static void KKRoundGeometry(UIKBRenderTraits *t, double r) {
 
 static const void *kKKAccentKey = &kKKAccentKey;
 static const void *kKKGrad2Key = &kKKGrad2Key;
+static const void *kKKGlassKey = &kKKGlassKey;
+// 2.10.21：玻璃键——每个键一个渐变对象（按键位置缓存），挂上键在键盘里的位置；画的时候（_drawLinearGradient）把键正下方那块背景图画进键里，
+// 叠主色层、白玻璃、顶部高光、细白边。不透明（预混），不用真透明（iOS 15 透明键会黑）
+static UIKBGradient *KKGlassGradient(CGRect kf) {
+    static NSMutableDictionary *cache; static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; });
+    NSArray *gr = KKPicKeyGrad(NO); if (!gr) return nil;
+    UIColor *c = KKMix(gr[0], gr[1], 0.5);
+    NSString *k = [NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f|%@|%d", kf.origin.x, kf.origin.y, kf.size.width, kf.size.height, KKRGBAString(c), gPicDark];
+    @synchronized (cache) {
+        UIKBGradient *g = cache[k];
+        if (g) return g;
+        Class cgClass = objc_getClass("UIKBColorGradient");
+        if (!cgClass || ![cgClass respondsToSelector:@selector(gradientWithUIColor:)]) return nil;
+        @try { g = [cgClass gradientWithUIColor:KKOpaque(c)]; } @catch (NSException *e) { g = nil; }
+        if (![g isKindOfClass:cgClass]) return nil;
+        objc_setAssociatedObject(g, kKKGlassKey, [NSValue valueWithCGRect:kf], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (cache.count > 400) [cache removeAllObjects];
+        cache[k] = g;
+        return g;
+    }
+}
+static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback) {
+    CGContextSetFillColorWithColor(cx, KKBaseColor(gPicDark).CGColor); CGContextFillRect(cx, r);
+    CGRect U, KB; KKPicAreas(&U, &KB);
+    CGRect D = KKPicDrawRect(U);
+    if (gPicCG && D.size.width > 1 && D.size.height > 1) {
+        CGRect k = CGRectMake(KB.origin.x + kf.origin.x, KB.origin.y + kf.origin.y, kf.size.width, kf.size.height);
+        size_t iw = CGImageGetWidth(gPicCG), ih = CGImageGetHeight(gPicCG);
+        CGRect px = CGRectMake((k.origin.x - D.origin.x) / D.size.width * iw, (k.origin.y - D.origin.y) / D.size.height * ih, k.size.width / D.size.width * iw, k.size.height / D.size.height * ih);
+        px = CGRectIntersection(CGRectIntegral(px), CGRectMake(0, 0, iw, ih));
+        CGImageRef crop = CGRectIsEmpty(px) ? NULL : CGImageCreateWithImageInRect(gPicCG, px);
+        if (crop) {
+            UIGraphicsPushContext(cx);
+            [[UIImage imageWithCGImage:crop] drawInRect:r blendMode:kCGBlendModeNormal alpha:KKPicOpacity()];
+            UIGraphicsPopContext();
+            CGImageRelease(crop);
+        } else if (fallback) { CGContextSetFillColorWithColor(cx, fallback.CGColor); CGContextFillRect(cx, r); }
+    } else if (fallback) { CGContextSetFillColorWithColor(cx, fallback.CGColor); CGContextFillRect(cx, r); }
+    UIColor *ac = KKPicAccent();
+    if (ac) { CGContextSetFillColorWithColor(cx, [(gPicDark ? ac : KKMix(ac, UIColor.whiteColor, 0.6)) colorWithAlphaComponent:0.35].CGColor); CGContextFillRect(cx, r); }
+    CGContextSetFillColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.16 : 0.42].CGColor); CGContextFillRect(cx, r);
+    // 顶部高光：上半部白色由 0.22（暗 0.10）渐到 0
+    CGFloat a0 = gPicDark ? 0.10 : 0.22;
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGFloat comps[8] = {1, 1, 1, a0, 1, 1, 1, 0}; CGFloat locs[2] = {0, 1};
+    CGGradientRef hg = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
+    CGColorSpaceRelease(cs);
+    if (hg) {
+        CGContextDrawLinearGradient(cx, hg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r)), 0);
+        CGGradientRelease(hg);
+    }
+    // 细白边
+    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(r, 0.5, 0.5), 8, 8, NULL);
+    CGContextAddPath(cx, path);
+    CGContextSetStrokeColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.35 : 0.75].CGColor);
+    CGContextSetLineWidth(cx, 1);
+    CGContextStrokePath(cx);
+    CGPathRelease(path);
+}
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
     if (![t isKindOfClass:%c(UIKBRenderTraits)]) return;
@@ -3583,7 +3645,11 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
             NSArray *gr = KKPicKeyGrad(cls == 1);   // 2.10.3 奶油配色（单色；两色渐变钩子 2.10.4 起关闭，待确认不崩后再开）
-            if (gr) {
+            UIKBGradient *gg = (gr && kf.size.width > 1) ? KKGlassGradient(kf) : nil;   // 2.10.21：玻璃键（用户选 preview6）
+            if (gg) {
+                g = gg; pic = YES;
+                tag = [NSString stringWithFormat:@"gl%.0f,%.0f,%.0f,%.0f", kf.origin.x, kf.origin.y, kf.size.width, kf.size.height];
+            } else if (gr) {
                 c = KKMix(gr[0], gr[1], 0.5);
                 g = KKKeyGradient(c);
                 // 2.10.13：两色只给我们自己的 _drawLinearGradient 填充用（不再从 CGGradient 钩子返回；hashString 定长，不受影响）
@@ -4066,8 +4132,11 @@ static void KKFDSchedule(void) {
             int kind = KKCtxKind(cx);
             if (cx && (kind == 2 || kind == 4)) {
                 NSArray *g2 = objc_getAssociatedObject(g, kKKGrad2Key);
+                NSValue *gv = gPicTheme ? objc_getAssociatedObject(g, kKKGlassKey) : nil;
                 CGContextSaveGState(cx);
-                if (g2.count == 2 && gPicTheme) {
+                if (gv) {
+                    KKDrawGlass(cx, r, gv.CGRectValue, c);
+                } else if (g2.count == 2 && gPicTheme) {
                     CGGradientRef gg = KKTwoCGGradient(g2[0], g2[1]);
                     if (gg) {
                         CGContextClipToRect(cx, r);
