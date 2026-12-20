@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.49"
+#define KKVERSION @"2.9.50"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1833,6 +1833,8 @@ static void KKRestoreRadius(UIView *v) {
 }
 static void KKRestoreSystemViews(void) {
     gHostFill.hidden = YES;
+    // 2.9.50：切到第三方键盘时把圆角遮罩也撤掉（不然讯飞弹出那一下两个上角被切成黑的）
+    { UIView *mv = gMaskView; if (mv && [[mv.layer.mask valueForKey:@"kkMask"] boolValue]) mv.layer.mask = nil; gMaskView = nil; }
     if (!gTouchedViews.count) return;
     for (UIView *v in gTouchedViews.allObjects) {
         KKRestoreRadius(v);
