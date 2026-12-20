@@ -137,6 +137,7 @@ static BOOL gDebug, gOn, gStyle26, gCandFontOn;
 static NSInteger gPicTheme;   // 图片主题 101~106 / 200 自定义背景图；0 = 无图（旧版纯色主题值也当 0）
 static BOOL gPicDark;          // 图片偏暗：按键用深色玻璃 + 白字
 static BOOL gPicCustomDark;    // 自定义背景图算出来的深浅
+static NSObject *gPicLock;
 static BOOL KKPicLoad(void);
 static BOOL gFuncGrey;         // 功能键颜色：灰色（旧样式）；默认与字母键相同
 static BOOL gSafeMode;   // 安全模式：不接管长按/滑键触摸、不改按键渲染（排查用）
@@ -1028,7 +1029,6 @@ static UIColor *KKBaseColor(BOOL dark) {
 
 // 背景图铺在键盘面板 + 候选栏（工具栏那一行）后面，按同一张图的不同部分显示（窗口坐标统一换算）。
 // 按键颜色不用真半透明（iOS 15 上半透明键色会画成黑键）：取按键正下方那块图的平均色，和白色玻璃预混成不透明色。
-static NSObject *gPicLock;
 static CGImageRef gPicCG;            // 当前背景图（已缩放 / 模糊）
 static NSString *gPicKey;
 static CGSize gPicSize;
