@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.96"
+#define KKVERSION @"2.9.97"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -207,8 +207,8 @@ static void KKLoadPrefs(void) {
             if ([u isKindOfClass:NSString.class] && [(NSString *)u length]) return;
             m[k] = v;
         };
-        put(@"KbBgL", c[0]); put(@"CharBgL", c[1]); put(@"CharFgL", c[2]); put(@"FuncBgL", c[3]); put(@"FuncFgL", c[2]);
-        put(@"KbBgD", c[4]); put(@"CharBgD", c[5]); put(@"CharFgD", c[6]); put(@"FuncBgD", c[7]); put(@"FuncFgD", c[6]);
+        put(@"KbBgL", c[0]); put(@"CharBgL", c[1]); put(@"CharFgL", c[2]); put(@"FuncBgL", c[1]);   /* 2.9.97：功能键底色同字符键（用户要求） */ put(@"FuncFgL", c[2]);
+        put(@"KbBgD", c[4]); put(@"CharBgD", c[5]); put(@"CharFgD", c[6]); put(@"FuncBgD", c[5]); put(@"FuncFgD", c[6]);
     }
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
