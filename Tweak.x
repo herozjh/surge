@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.22"
+#define KKVERSION @"2.9.23"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3822,6 +3822,33 @@ static void KKKeyboardDidShow(NSString *bid) {
             Method cm = class_getClassMethod(r, NSSelectorFromString(@"imageContextWithSize:scale:colorFormat:opaque:invert:"));
             [d appendFormat:@"+imageContextWithSize… %@ %s\n", cm ? @"有" : @"无", cm ? method_getTypeEncoding(cm) : ""];
             [d appendFormat:@"AppOwnBar=%d SharedBroken=%d AV=%.0f\n", gAppOwnBar, gSharedShrinkBroken, gAV.bounds.size.height];
+            // 2.9.23：按键上方模式排查——键盘窗口的视图树（类名 + 窗口坐标），以及系统尺寸相关方法
+            {
+                Class ki = objc_getClass("UIKeyboardImpl");
+                for (NSString *sel in @[@"deviceSpecificPaddingForInterfaceOrientation:inputMode:", @"defaultSizeForInterfaceOrientation:", @"sizeForInterfaceOrientation:", @"keyboardSizeForInterfaceOrientation:", @"sizeForInterfaceOrientation:ignoreInputView:", @"additionalInstanceHeightForInputMode:", @"keyboardHeightForInterfaceOrientation:"])
+                    [d appendFormat:@"+UIKeyboardImpl %@ %@\n", sel, class_getClassMethod(ki, NSSelectorFromString(sel)) ? @"有" : @"无"];
+                for (NSString *sel in @[@"additionalInstanceHeight", @"_additionalInstanceHeight"])
+                    [d appendFormat:@"-UIKeyboardImpl %@ %@\n", sel, class_getInstanceMethod(ki, NSSelectorFromString(sel)) ? @"有" : @"无"];
+                @try {
+                    UIEdgeInsets e = ((UIEdgeInsets (*)(id, SEL, long long, id))objc_msgSend)(ki, NSSelectorFromString(@"deviceSpecificPaddingForInterfaceOrientation:inputMode:"), 1, nil);
+                    [d appendFormat:@"padding(hooked) t%.0f l%.0f b%.0f r%.0f  EmbedH=%.0f KBFrame=%@\n", e.top, e.left, e.bottom, e.right, KKEmbedH(), NSStringFromCGRect(gKBFrame)];
+                } @catch (NSException *e2) {}
+                UIView *root = gStar.window;
+                __block NSUInteger lines = 0;
+                __block void (^dump)(UIView *, int);
+                void (^dumpImpl)(UIView *, int) = ^(UIView *v, int dep) {
+                    if (lines > 300 || dep > 16) return;
+                    NSString *cn = NSStringFromClass(v.class);
+                    if ([cn hasPrefix:@"UIKBKeyView"] || [cn isEqualToString:@"KKButton"] || [cn hasPrefix:@"UIImageView"] || [cn hasPrefix:@"UILabel"]) return;
+                    CGRect r = v.window ? [v convertRect:v.bounds toView:nil] : v.frame;
+                    [d appendFormat:@"%@%@ %.0f,%.0f %.0fx%.0f%@%@\n", [@"" stringByPaddingToLength:dep * 2 withString:@" " startingAtIndex:0], cn, r.origin.x, r.origin.y, r.size.width, r.size.height, v.hidden ? @" H" : @"", v.clipsToBounds ? @" C" : @""];
+                    lines++;
+                    for (UIView *c in v.subviews) dump(c, dep + 1);
+                };
+                dump = dumpImpl;
+                if (root) dump(root, 0); else [d appendString:@"无 gStar\n"];
+                dump = nil;
+            }
             [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
         } @catch (NSException *e) {}
     });
