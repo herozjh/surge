@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.6"
+#define KKVERSION @"2.9.7"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -138,6 +138,7 @@ static NSInteger gPrefsGen;   // 设置变化计数，用于缓存失效（每�
 static BOOL gDebug, gOn, gStyle26, gCandFontOn;
 static NSInteger gPicTheme;   // 图片主题 101~106 / 200 自定义背景图；0 = 无图（旧版纯色主题值也当 0）
 static BOOL gPicDark;          // 图片偏暗：按键用深色玻璃 + 白字
+static int gKBLight = -1;      // 键盘渲染看到的浅/深色外观（1 浅 0 深 -1 未知）：图片主题下候选栏被强制深色，工具栏/底栏取用户字色时按这个判断
 static BOOL gPicCustomDark;    // 自定义背景图算出来的深浅
 static NSObject *gPicLock;
 static BOOL KKPicLoad(void);
@@ -285,6 +286,17 @@ static UIColor *KKHexColor(NSString *h) {
     if (x.length == 6) v = (v << 8) | 0xFF;
     else if (x.length != 8) return nil;
     return [UIColor colorWithRed:((v >> 24) & 255) / 255.0 green:((v >> 16) & 255) / 255.0 blue:((v >> 8) & 255) / 255.0 alpha:(v & 255) / 255.0];
+}
+// 图片主题下键盘当前是不是深色外观：以按键渲染看到的为准（候选栏可能被强制深色），没有就看屏幕
+static BOOL KKPicAppearanceDark(UITraitCollection *tc) {
+    if (gKBLight >= 0) return gKBLight == 0;
+    UITraitCollection *st = UIScreen.mainScreen.traitCollection;
+    return (st ?: tc).userInterfaceStyle == UIUserInterfaceStyleDark;
+}
+// 图片主题 + 键盘配色：用户给当前外观设置的「功能键」字色（2.9.7：工具栏/底栏图标用）；没设置返回 nil
+static UIColor *KKPicUserFuncFg(UITraitCollection *tc) {
+    if (!gPicTheme || !KKB(@"ColorsEnabled")) return nil;
+    return KKHexColor(KKS(KKPicAppearanceDark(tc) ? @"FuncFgD" : @"FuncFgL"));
 }
 // 键盘渲染用的颜色字符串（与 UIKit 自己的 styleString 格式一致）
 static NSString *KKKBColorString(NSString *hex) {
@@ -1211,7 +1223,8 @@ static NSArray *KKPillColors(void) {
         return fl ?: (s26 ? KKRGB(grey ? 0xAEB3BD : 0xFFFFFF) : [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92]);
     }];
     UIColor *fg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
+        // 图片主题：候选栏可能被强制深色，按键盘真实外观选浅/深字色
+        BOOL dk = gPicTheme ? KKPicAppearanceDark(tc) : tc.userInterfaceStyle == UIUserInterfaceStyleDark;
         return (dk ? td : tl) ?: [KKGlyphColor() resolvedColorWithTraitCollection:tc];
     }];
     cached = @[bg, fg]; gen = gPrefsGen;
@@ -2363,7 +2376,14 @@ static CGFloat KKGlyphMidY(UIView *c, UIView *inView) {
     UIView *t = best ?: c;
     return CGRectGetMidY([t convertRect:t.bounds toView:inView]);
 }
-static UIColor *KKDockColor(void) { return KKGlyphColor(); }
+// 底栏图标色：同系统地球/麦克风的灰；图片主题 + 键盘配色设了功能键字色时用用户字色（2.9.7）
+static UIColor *KKDockColor(void) {
+    static UIColor *c; static dispatch_once_t once;
+    dispatch_once(&once, ^{ c = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+        return KKPicUserFuncFg(tc) ?: [KKGlyphColor() resolvedColorWithTraitCollection:tc];
+    }]; });
+    return c;
+}
 
 // 系统按钮后面垫一块按键风格的底
 static UIView *KKDockBG(UIView *dock, UIView *cur) {
@@ -2882,6 +2902,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
     @try {
         BOOL colors = KKB(@"ColorsEnabled"), texture = KKTextureOn();
         BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
+        gKBLight = light ? 1 : 0;
         NSString *LD = light ? @"L" : @"D";
         NSString *kid = KKKeyID(key);
         int cls = KKKeyClass(kid, key, kp);
@@ -2896,8 +2917,14 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
             if (c) { g = KKKeyGradient(c); tag = KKRGBAString(c); pic = YES; }
-            // 字色：暗图白字、亮图深字（回车在亮图上保持系统字色，禁用时的灰字不受影响）
-            if (pic && (!ret || gPicDark)) fg = gPicDark ? @"rgba(255,255,255,1.000000)" : @"rgba(20,20,22,1.000000)";
+            // 字色（2.9.7）：开了键盘配色且给当前浅/深外观设了字符键 / 功能键文字颜色 → 用用户字色；
+            // 否则自动：暗图白字、亮图深字（回车在亮图上保持系统字色，禁用时的灰字不受影响）
+            if (pic) {
+                UIColor *uf = colors ? KKHexColor(KKS([NSString stringWithFormat:@"%@Fg%@", func ? @"Func" : @"Char", LD])) : nil;
+                if (uf) fg = KKRGBAString(uf);
+                else if (!ret || gPicDark) fg = gPicDark ? @"rgba(255,255,255,1.000000)" : @"rgba(20,20,22,1.000000)";
+                if (fg) tag = [tag stringByAppendingFormat:@"f%@", fg];   // 字色进缓存 key，改字色就重画
+            }
         } else {
             NSDictionary *st = KKKeyStyle(light, func, space, blue);
             g = st[@"g"]; fg = st[@"fg"];
