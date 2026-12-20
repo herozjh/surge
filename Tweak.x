@@ -1,4 +1,4 @@
-#define KKVERSION @"2.9.71"
+#define KKVERSION @"2.9.72"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4227,13 +4227,15 @@ static void KKStartIdleTimer(void) {
     KKUpdateIdle();
 }
 
+static double gDiagForce;   // 2.9.72：切到第三方键盘后 0.15s 抓一次（只抓一次）
 static void KKDiagDump(NSString *bid) {
     // 2.9.9 诊断：在 设置 / SpringBoard 里弹键盘 2 秒后，把配色相关状态写到 /Library/KeyKit/diag.txt（jbroot 下，用 Filza 看）
     BOOL sms = [bid isEqualToString:@"com.apple.MobileSMS"];   // 2.9.47：信息里也写（沙盒写不了文件，放剪贴板）
     static BOOL dumped;   // 2.9.64：信息 / Safari 冷启动第一次弹出，把时间线放剪贴板（每次启动一次）
     BOOL smsDiag = (sms || [bid isEqualToString:@"com.apple.mobilesafari"] || [bid.lowercaseString hasSuffix:@"minh-ton.reynard"] || [bid isEqualToString:@"com.tencent.xin"]) && !dumped && gDiagT0 > 0;   // 2.9.65：启动时换输入法通知先触发、键盘还没弹，不算
-    if (smsDiag) dumped = YES;
-    if (gUnsandboxed || smsDiag) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    double force = gDiagForce; gDiagForce = 0;
+    if (force > 0) smsDiag = YES; else if (smsDiag) dumped = YES;
+    if (gUnsandboxed || smsDiag) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((force > 0 ? force : 2.0) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             Class r = objc_getClass("UIKBRenderer");
             NSMutableString *d = [NSMutableString stringWithFormat:@"KeyKit %@  %@  %@\n", KKVERSION, bid, [NSDate date]];
@@ -4389,11 +4391,13 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         [nc addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+            KKTL([NSString stringWithFormat:@"KB变 %@ ext%d", NSStringFromCGRect(gKBFrame), KKExtKBNow()]);
             dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout]; });
         }];
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
+            if (gExtKB && gDiagT0 > 0) { gDiagTLDone = NO; gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; KKTL([NSString stringWithFormat:@"切到第三方 kb%@", NSStringFromCGRect(gKBFrame)]); }
             if (gExtKB) { KKRestoreSystemViews(); for (UIView *b in gBackdrops.allObjects) for (UIView *v in b.subviews) if (v.tag == 0x6B6B) v.hidden = YES; } else KKSettle(0.45);
             // 2.9.62：切换输入法时整块键盘窗口淡入淡出一下（讯飞 / 系统键盘高度不同，直接换太生硬）
             if (KKOn()) {
@@ -4404,6 +4408,11 @@ static void KKKeyboardDidShow(NSString *bid) {
             for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
             [gAV setNeedsLayout];
             KKNoteToolbarShowing();
+            {   // 2.9.72：系统→第三方切换诊断（信息 / Safari / Reynard，每次启动一次）
+                static BOOL swDone;
+                BOOL okApp = [bid isEqualToString:@"com.apple.MobileSMS"] || [bid isEqualToString:@"com.apple.mobilesafari"] || [bid.lowercaseString hasSuffix:@"minh-ton.reynard"];
+                if (gExtKB && okApp && !swDone && gDiagT0 > 0) { swDone = YES; gDiagForce = 0.15; }
+            }
             KKDiagDump(bid);   // 2.9.47：切换输入法后也写一次诊断
         }];
         // 2.9.52：从别的 App 切回来：取色缓存作废，等画面恢复后重新取（不然圆角旁边一直是切回那一下取到的黑 / 暗色）

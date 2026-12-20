@@ -1,6 +1,6 @@
 Package: com.hark.keykit
 Name: KeyKit 键盘增强
-Version: 2.9.71
+Version: 2.9.72
 Architecture: iphoneos-arm64e
 Description: 原生键盘三合一：上方工具栏（SquidExtender 式）、按键上下左右滑/长按执行动作（SwipeExtenderX 式）、底部 Dock 快捷键（DockX 式）。60+ 动作，含 AI、翻译、计算、简繁转换、JS 脚本。iOS 15 roothide。
 Maintainer: Hark
