@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.41"
+#define KKVERSION @"2.10.42"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1585,6 +1585,7 @@ static CGFloat KKCompatH(void) {
     }
     return -1;
 }
+static CFAbsoluteTime gModeSwitchAt;   // 2.10.42：最近一次换输入法的时刻
 static CFAbsoluteTime gExtSwitchAt;   // 2.10.36：切到第三方的时刻（候选栏先给 0）
 static BOOL KKExtHolding(void) {
     if (gExtHoldH <= 0) return NO;
@@ -4756,12 +4757,17 @@ static UIColor *KKGoodHC(BOOL dark) {
     loaded[dark] = YES;
     NSArray *a = [NSUserDefaults.standardUserDefaults arrayForKey:dark ? @"KKHostColorD" : @"KKHostColorL"];
     if (a.count == 3) c = [UIColor colorWithRed:[a[0] doubleValue] green:[a[1] doubleValue] blue:[a[2] doubleValue] alpha:1];
+    if (c && !dark && [a[0] doubleValue] + [a[1] doubleValue] + [a[2] doubleValue] < 0.09) c = nil;   // 2.10.42：浅色下记成纯黑的作废（见 KKSetGoodHC）
     if (dark) gGoodHCD = c; else gGoodHCL = c;
     return c;
 }
 static void KKSetGoodHC(UIColor *c, BOOL dark) {
     CGFloat r = 0, g = 0, b = 0, al = 0;
     if (![c getRed:&r green:&g blue:&b alpha:&al]) return;
+    // 2.10.42：浅色外观下取到纯黑不记：那是取色点落到网页区（Reynard 网页后面垫着一块纯黑 UIView，网页本身截不到），
+    // 多半发生在切讯飞前后 Done 栏还没回位时。记下来以后每次弹键盘，动画期间圆角两边就是两块黑
+    if (!dark && r + g + b < 0.09) return;
+    if (CFAbsoluteTimeGetCurrent() - gModeSwitchAt < 1.2 || KKExtKBNow()) return;   // 刚换过输入法不记（Done 栏等可能还没回位）
     UIColor *old = KKGoodHC(dark);
     CGFloat r0 = -1, g0 = -1, b0 = -1, a0 = 0;
     if (old) [old getRed:&r0 green:&g0 blue:&b0 alpha:&a0];
@@ -5381,6 +5387,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
+            gModeSwitchAt = CFAbsoluteTimeGetCurrent();   // 2.10.42
             if (gExtKB && KKOn() && !gSB) KKSwitchFreezeStart(); else KKSwitchFreezeEnd();   // 2.10.40
             KKExtCoverEnd(NO);   // 2.10.33 盖条；2.10.38 停用：它在键盘窗口里、位置压着 App 的 Done 栏，切换时把栏盖成一块浅灰（闪）；候选栏已给 0，不再需要
             {   // 2.10.39：切到第三方那一瞬间，旧候选栏（系统默认 我 你 不 好…）还在原位画一下，压在 Done 栏上闪 → 直接把它透明掉；切回系统键盘恢复
