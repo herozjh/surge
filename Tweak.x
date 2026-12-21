@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.32"
+#define KKVERSION @"2.10.33"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1994,6 +1994,37 @@ static void KKRestoreRadius(UIView *v) {
     if (!o) return;
     v.layer.cornerRadius = [o[0] doubleValue]; v.clipsToBounds = [o[1] boolValue];
     objc_setAssociatedObject(v, kKKOrigRadius, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+// 2.10.33：切到第三方键盘（讯飞）的那一瞬间，系统候选栏会按原高度露出约 0.2–0.5 秒（显示 I / I'm / we、我 你 不 好），
+// 两侧还露黑。这里在键盘窗口最上层盖一条整宽的色块（讯飞顶部颜色）跟着候选栏走，候选栏收起或 1.2 秒后淡出。高度不动，不多跳。
+static UIView *gExtCover; static int gExtCoverGen;
+static void KKExtCoverEnd(BOOL fade) {
+    UIView *c = gExtCover; gExtCover = nil; if (!c) return;
+    if (!fade) { [c removeFromSuperview]; return; }
+    [UIView animateWithDuration:0.12 animations:^{ c.alpha = 0; } completion:^(BOOL f) { [c removeFromSuperview]; }];
+}
+static void KKExtCoverStart(void) {
+    KKExtCoverEnd(NO);
+    int gen = ++gExtCoverGen;
+    __block BOOL seen = NO;
+    for (int i = 0; i <= 40; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.03 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (gen != gExtCoverGen) return;
+        UIView *av = gAV;
+        if (!KKExtKBNow() || i == 40) { KKExtCoverEnd(YES); return; }
+        UIWindow *w = av.window;
+        CGRect r = (w && !av.hidden && av.alpha > 0.01) ? [av convertRect:av.bounds toView:w] : CGRectZero;
+        if (r.size.height < 5) { if (seen) KKExtCoverEnd(YES); return; }   // 候选栏收起 → 收工
+        seen = YES;
+        r.origin.x = 0; r.size.width = w.bounds.size.width;
+        if (!gExtCover) {
+            UIView *c = [[UIView alloc] initWithFrame:r]; c.userInteractionEnabled = NO; c.tag = 0x6B6C;
+            BOOL dark = w.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+            c.backgroundColor = dark ? [UIColor colorWithRed:43/255.0 green:43/255.0 blue:46/255.0 alpha:1] : [UIColor colorWithRed:230/255.0 green:231/255.0 blue:236/255.0 alpha:1];
+            gExtCover = c;
+        }
+        if (gExtCover.superview != w) [w addSubview:gExtCover]; else [w bringSubviewToFront:gExtCover];
+        gExtCover.frame = r;
+    });
 }
 static void KKRestoreSystemViews(void) {
     gHostFill.hidden = YES;
@@ -5200,6 +5231,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
+            if (gExtKB && KKOn() && !gSB) KKExtCoverStart(); else KKExtCoverEnd(NO);   // 2.10.33
             if (NO && gExtKB && gSysKBH > 0 && KKOn()) {   // 2.9.87（方案 A）：不做切换防跳，不补底边距
                 gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
                 // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
