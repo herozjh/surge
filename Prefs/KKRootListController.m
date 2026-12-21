@@ -921,7 +921,7 @@ static UIImage *KKThumb(UIImage *src) {
 - (NSString *)plistName { return @"Colors"; }
 - (NSDictionary *)meta {
     return @{@"title": @"键盘配色", @"badge": @"外观", @"name": @"键盘配色", @"onKey": @"ColorsEnabled", @"sub": @"按键、背景、阴影与描边", @"sym": @"paintpalette.fill", @"c1": @"FFB340", @"c2": @"FF7A2F", @"test": @YES, @"backup": @"配色",
-             @"keys": @[@"Colors", @"CharBg", @"CharFg", @"FuncBg", @"FuncFg", @"Shadow", @"Stroke", @"KbBg", @"Tint"]};
+             @"keys": @[@"Colors", @"CharBg", @"CharFg", @"FuncBg", @"FuncFg", @"Shadow", @"Stroke", @"KbBg", @"Tint", @"Let"]};
 }
 @end
 

@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.57"
+#define KKVERSION @"2.10.58"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -221,8 +221,9 @@ static void KKLoadPrefs(void) {
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
     for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"KeyTranslucent", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
-                          @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD"])
+                          @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD", @"LetterScheme"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
+    for (char ch = 'A'; ch <= 'Z'; ch++) [sig appendFormat:@"%@;", m[[NSString stringWithFormat:@"Let%c", ch]] ?: @""];   // 2.10.58 逐个字母颜色
     // 2.10.15：带上版本号（换绘制方式后系统磁盘键盘缓存里还是旧灰图，2.10.14 诊断：我们已自己填色但画面不变），
     // 并用 FNV 代替 -hash（长字符串的 -hash 只看头中尾各一段，中间的设置变了可能不失效）
     [sig appendString:KKVERSION];
@@ -1524,6 +1525,11 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     // 按键风格 / iOS 26：线条图标、常规字重、比按钮小一号，颜色统一深灰
     if (pill || gStyle26) img = KKOutlineSymbol(sym, label ? 12 : (pill ? KKToolGlyph() : 15), UIImageSymbolWeightRegular);
     if (!img) img = KKSymbol(sym, label ? 12 : (pill ? KKBtnIcon() : 15), UIImageSymbolWeightRegular);
+    // 2.10.58：细长图标（套壳截图的 iphone 等）看着比别的小：按 1.2 倍字号重画
+    if (img && pill && !label && img.size.width < img.size.height * 0.72) {
+        UIImage *big = KKOutlineSymbol(sym, KKToolGlyph() * 1.2, UIImageSymbolWeightRegular);
+        if (big) img = big;
+    }
     if (img) [b setImage:img forState:UIControlStateNormal];
     if (label || !img) {
         [b setTitle:info[1] forState:UIControlStateNormal];
@@ -3945,6 +3951,42 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
         CGGradientRelease(hg);
     }
 }
+// 2.10.58：字母键配色（英文 / 全键盘拼音的 26 个字母键分别上色）。返回 nil = 不改；*fgOut 给字色
+static UIColor *KKLetterColor(NSString *kid, BOOL light, UIColor **fgOut) {
+    NSInteger sc = [KKS(@"LetterScheme") integerValue];
+    if (sc <= 0 || kid.length != 1) return nil;
+    unichar ch = [kid characterAtIndex:0];
+    if (ch < 'a' || ch > 'z') return nil;
+    static NSDictionary *pos;
+    if (!pos) {
+        NSMutableDictionary *m = [NSMutableDictionary dictionary];
+        NSArray *rows = @[@"qwertyuiop", @"asdfghjkl", @"zxcvbnm"];
+        CGFloat offs[] = {0, 0.5, 1.5};
+        for (NSInteger r = 0; r < 3; r++) for (NSInteger i = 0; i < (NSInteger)[rows[r] length]; i++)
+            m[[rows[r] substringWithRange:NSMakeRange(i, 1)]] = @[@(i + offs[r]), @(r)];
+        pos = m;
+    }
+    NSArray *p = pos[kid]; if (!p) return nil;
+    CGFloat x = [p[0] doubleValue], y = [p[1] doubleValue];
+    UIColor *c = nil, *fg = nil;
+    switch (sc) {
+        case 1: c = [UIColor colorWithHue:(x / 9.0) * 0.80 saturation:0.50 brightness:0.98 alpha:1]; break;   // 彩虹：按列 红→紫
+        case 2: { NSArray *pal = @[@"FFC8DD", @"CDB4DB", @"B9E4C9", @"FFE5A5", @"A2D2FF"]; c = KKHexColor(pal[((NSInteger)floor(x) + (NSInteger)y) % 5]); break; }   // 马卡龙
+        case 3: c = KKHexColor(@[@"9CCBFF", @"A8E6BF", @"FFCB99"][(NSInteger)y]); break;   // 三排三色
+        case 4: { CGFloat t = MIN(1, MAX(0, (x / 9.5 + y / 2.0) / 2.0)); c = KKMix(KKHexColor(@"6A9BF4"), KKHexColor(@"D27BE0"), t); break; }   // 渐变：左上蓝 → 右下紫
+        case 5: if ([@"aeiou" rangeOfString:kid].location != NSNotFound) c = KKHexColor(@"FFB067"); break;   // 元音高亮
+        case 6: c = KKHexColor([@"etaon" rangeOfString:kid].location != NSNotFound ? @"E6D5AE" : @"F4EBD6"); fg = KKHexColor(@"4A3426"); break;   // 复古打字机
+        case 7: c = KKHexColor(KKS([NSString stringWithFormat:@"Let%c", (char)(ch - 32)])); break;   // 逐个自定义
+    }
+    if (!c) return nil;
+    if (!light) { c = KKMix(c, UIColor.blackColor, 0.48); if (sc == 6) fg = KKHexColor(@"F1E6D2"); }
+    if (!fg) {
+        CGFloat r = 0, g = 0, b = 0, a = 1; [c getRed:&r green:&g blue:&b alpha:&a];
+        fg = (0.299 * r + 0.587 * g + 0.114 * b > 0.6) ? KKRGB(0x1C1C1E) : UIColor.whiteColor;
+    }
+    if (fgOut) *fgOut = fg;
+    return c;
+}
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
     if (![t isKindOfClass:%c(UIKBRenderTraits)]) return;
@@ -3999,6 +4041,13 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         } else {
             NSDictionary *st = KKKeyStyle(light, func, space, blue);
             g = st[@"g"]; fg = st[@"fg"];
+            if (colors && !func && !space && !blue) {   // 2.10.58：字母键配色
+                UIColor *lf = nil, *lc = KKLetterColor(kid, light, &lf);
+                if (lc) {
+                    UIKBGradient *lg = KKKeyGradient(lc);
+                    if (lg) { g = lg; fg = KKRGBAString(lf); tag = [NSString stringWithFormat:@"L%@", KKRGBAString(lc)]; }
+                }
+            }
         }
         if (g) { KKColorTraitsOne(t, g); gDiagColored++; }
         // 2.10.14：蓝色回车（前往 / 搜索 / 发送 / 确定）：换成我们的颜色渐变（主色 / 方案强调色），由 _drawLinearGradient 钩子自己填色。
