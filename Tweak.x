@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.51"
+#define KKVERSION @"2.10.52"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3972,11 +3972,20 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         // 以前换了变灰（2.9.5–2.9.7）、只打标记不生效（2.9.98）——同一个原因：系统画 UIKBColorGradient 只画亮度（2.10.12 诊断）
         if (blue) {
             UIColor *ac = gPicTheme ? KKPicAccent() : (colors ? KKHexColor(KKS(light ? @"AccentL" : @"AccentD")) : nil);
+            // 2.10.52：没选配色方案（手动调色）时，蓝色回车跟「功能键底色」走，字色用功能键文字色，没设就按底色深浅自动黑/白
+            BOOL useFunc = NO;
+            if (!ac && !gPicTheme && colors) { ac = KKHexColor(KKS(light ? @"FuncBgL" : @"FuncBgD")); useFunc = ac != nil; }
             UIKBGradient *ag = ac ? KKKeyGradient(ac) : nil;
             if (ag) {
                 if (gPicTheme) objc_setAssociatedObject(ag, kKKGrad2Key, @[KKMix(ac, UIColor.whiteColor, 0.15), KKMix(ac, UIColor.blackColor, 0.15)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 KKColorTraitsOne(t, ag);
                 fg = @"rgba(255,255,255,1.000000)";
+                if (useFunc) {
+                    UIColor *ff = KKHexColor(KKS(light ? @"FuncFgL" : @"FuncFgD"));
+                    CGFloat r = 0, g2 = 0, b = 0, a = 1; [ac getRed:&r green:&g2 blue:&b alpha:&a];
+                    if (ff) fg = KKRGBAString(ff);
+                    else if (0.299 * r + 0.587 * g2 + 0.114 * b > 0.6) fg = @"rgba(20,20,22,1.000000)";
+                }
                 tag = [tag stringByAppendingFormat:@"acc%@", KKRGBAString(ac)];
             }
         }
