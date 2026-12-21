@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.45"
+#define KKVERSION @"2.10.46"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2085,6 +2085,32 @@ static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
             walk = nil;
             if (n == 0) [gSwDiag deleteCharactersInRange:NSMakeRange(before, gSwDiag.length - before)];
         }
+    } @catch (NSException *e) {}
+}
+// 2.10.46：弹键盘动画期间，Reynard 的 Done 栏比键盘慢半拍，两者之间露出约 1pt 网页后面的黑。
+// 动画期间在键盘宿主顶上往上多垫 2pt（Done 栏的颜色 = 记住的圆角旁颜色），动画完就撤
+static UIView *gPopSeam;
+static void KKPopSeam(void) {
+    @try {
+        UIColor *c = KKGoodHC(UIScreen.mainScreen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+        if (!c) return;
+        UIView *host = nil;
+        for (UIView *bb in gBackdrops.allObjects) {
+            if (!bb.window) continue;
+            UIView *h = bb.superview; while (h && ![NSStringFromClass(h.class) isEqualToString:@"UIInputSetHostView"]) h = h.superview;
+            if (h && h.bounds.size.height > 100) { host = h; break; }
+        }
+        if (!host || host.clipsToBounds) return;
+        BOOL anim = NO;
+        for (UIView *a = host; a && !anim; a = a.superview) {
+            if (a.layer.animationKeys.count > 0) anim = YES;
+            if ([a isKindOfClass:UIWindow.class]) break;
+        }
+        if (!anim) return;
+        if (!gPopSeam) { gPopSeam = [UIView new]; gPopSeam.userInteractionEnabled = NO; gPopSeam.tag = 0x6B6C; }
+        gPopSeam.backgroundColor = c;
+        gPopSeam.frame = CGRectMake(0, -2, host.bounds.size.width, 2.5);
+        if (gPopSeam.superview != host) [host addSubview:gPopSeam];
     } @catch (NSException *e) {}
 }
 static void KKSwDiagStart(void) {
@@ -5382,9 +5408,11 @@ static void KKKeyboardDidShow(NSString *bid) {
             // 2.10.44：动画提交后再排一次（这时宿主已带动画，垫色才会铺上）
             // 2.10.45：首次弹出时背景视图可能在 WillShow 之后才建好、动画也晚一点挂上，前 0.2 秒多排几次
             for (double dt2 = 0; dt2 <= 0.2; dt2 += 0.025) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dt2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                KKPopSeam();
                 if (KKExtKBNow()) return;
                 for (UIView *v in gBackdrops.allObjects) if (v.window) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             });
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.65 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [gPopSeam removeFromSuperview]; });
             if (!KKExtKBNow() && KKOn() && gKBWasHidden) KKSwDiagStart();   // 2.10.43 弹键盘诊断（换过输入法后的第一次从收起状态弹出）
             gKBWasHidden = NO;
             KKSettle(0.8);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色（2.9.70：0.45→0.8，Reynard 完成栏晚到）
