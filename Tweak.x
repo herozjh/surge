@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.42"
+#define KKVERSION @"2.10.43"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2031,36 +2031,50 @@ __attribute__((unused)) static void KKExtCoverStart(void) {
 // 2.10.34 诊断：切到第三方键盘后 0–0.6 秒，每 0.05 秒记一次：键盘 frame，以及所有窗口里压在屏幕左边 0–14pt、
 // 键盘顶附近（上 70 / 下 90pt）的可见视图（类名、动画中的实际位置、底色、圆角、遮罩、alpha）。0.65 秒后放剪贴板。
 static NSMutableString *gSwDiag; static CFAbsoluteTime gSwDiagAt;
+static UIColor *KKGoodHC(BOOL dark);
+static CFAbsoluteTime gSettleUntil;
 static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
+    // 2.10.43：改成弹键盘诊断：以键盘宿主（UIInputSetHostView）动画中的实际顶边为准，记左边 0–14pt、顶上 50 / 下 90pt 的各层视图
     @try {
         CGRect kb = gKBFrame;
-        [gSwDiag appendFormat:@"\n#%d %.2fs KB %@ ext%d av%@ cover%@\n", i, CFAbsoluteTimeGetCurrent() - t0, NSStringFromCGRect(kb), KKExtKBNow(), gAV.window ? NSStringFromCGRect([gAV convertRect:gAV.bounds toView:nil]) : @"-", gExtCover.superview ? NSStringFromCGRect(gExtCover.frame) : @"-"];
-        CGFloat top = kb.size.height > 50 ? kb.origin.y : UIScreen.mainScreen.bounds.size.height - 360;
-        CGRect band = CGRectMake(0, top - 70, 14, 160);
         NSMutableArray *wins = [NSMutableArray array];
         for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) if ([sc isKindOfClass:UIWindowScene.class]) [wins addObjectsFromArray:((UIWindowScene *)sc).windows];
-        // 2.10.35：键盘窗口（UIRemoteKeyboardWindow）不在场景窗口列表里，单独加
         @try { NSArray *all = ((NSArray *(*)(id, SEL, BOOL, BOOL))objc_msgSend)(UIWindow.class, NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:"), YES, NO); for (UIWindow *x in all) if (![wins containsObject:x]) [wins addObject:x]; } @catch (NSException *e) {}
-        for (UIView *b in gBackdrops.allObjects) if (b.window && ![wins containsObject:b.window]) [wins addObject:b.window];
-        if (gAV.window && ![wins containsObject:gAV.window]) [wins addObject:gAV.window];
-        if (gExtCover.window && ![wins containsObject:gExtCover.window]) [wins addObject:gExtCover.window];
+        for (UIView *bb in gBackdrops.allObjects) if (bb.window && ![wins containsObject:bb.window]) [wins addObject:bb.window];
+        // 宿主动画中的顶边
+        CGFloat top = -1;
+        for (UIView *bb in gBackdrops.allObjects) {
+            if (!bb.window) continue;
+            UIView *h = bb.superview; while (h && ![NSStringFromClass(h.class) isEqualToString:@"UIInputSetHostView"]) h = h.superview;
+            if (!h) continue;
+            CALayer *pl = h.layer.presentationLayer ?: h.layer; CALayer *wl = h.window.layer.presentationLayer ?: h.window.layer;
+            CGRect r = [wl convertRect:pl.bounds fromLayer:pl]; if (r.size.height > 100) { top = r.origin.y; break; }
+        }
+        if (top < 0) top = kb.size.height > 50 ? kb.origin.y : UIScreen.mainScreen.bounds.size.height - 360;
+        CGFloat cr = 0, cg = 0, cb = 0, ca = 0; UIColor *good = KKGoodHC(NO); if (good) [good getRed:&cr green:&cg blue:&cb alpha:&ca];
+        [gSwDiag appendFormat:@"\n#%d %.2fs hostTop %.0f KB %@ anim%d settle%.2f goodL %02X%02X%02X ext%d\n", i, CFAbsoluteTimeGetCurrent() - t0, top, NSStringFromCGRect(kb), gKBAnimating, gSettleUntil - CFAbsoluteTimeGetCurrent(), (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), KKExtKBNow()];
+        CGRect band = CGRectMake(0, top - 50, 14, 140);
         for (UIWindow *w in wins) {
             if (w.hidden) continue;
             __block NSUInteger n = 0;
             __block void (^walk)(UIView *, int);
             void (^impl)(UIView *, int) = ^(UIView *v, int dep) {
-                if (v.hidden || v.alpha < 0.01 || n > 90 || dep > 40) return;
+                if (n > 60 || dep > 40) return;
                 CALayer *pl = v.layer.presentationLayer ?: v.layer;
                 CGRect r = [(w.layer.presentationLayer ?: w.layer) convertRect:pl.bounds fromLayer:pl];
+                BOOL off = v.hidden || v.alpha < 0.01;
                 if (v != w && CGRectIntersectsRect(r, band)) {
                     NSString *cn = NSStringFromClass(v.class);
-                    CGFloat bw = -1, ba = 0; UIColor *bc = v.backgroundColor ?: (v.layer.backgroundColor ? [UIColor colorWithCGColor:v.layer.backgroundColor] : nil); if (bc) [bc getWhite:&bw alpha:&ba];
-                    [gSwDiag appendFormat:@"%@%@%@ %.0f,%.0f %.0fx%.0f%@%@%@%@%@\n", [@"" stringByPaddingToLength:MIN(dep, 20) withString:@" " startingAtIndex:0], cn, v.tag ? [NSString stringWithFormat:@"#%lx", (long)v.tag] : @"", r.origin.x, r.origin.y, r.size.width, r.size.height,
-                        v.alpha < 0.99 ? [NSString stringWithFormat:@" a%.2f", v.alpha] : @"",
+                    UIColor *bc = v.backgroundColor ?: (v.layer.backgroundColor ? [UIColor colorWithCGColor:v.layer.backgroundColor] : nil);
+                    CGFloat r1 = 0, g1 = 0, b1 = 0, a1 = 0; BOOL hasC = bc && [bc getRed:&r1 green:&g1 blue:&b1 alpha:&a1];
+                    if (bc && !hasC) { CGFloat ww = 0; if ([bc getWhite:&ww alpha:&a1]) { r1 = g1 = b1 = ww; hasC = YES; } }
+                    [gSwDiag appendFormat:@"%@%@%@ %.0f,%.0f %.0fx%.0f%@%@%@%@%@%@\n", [@"" stringByPaddingToLength:MIN(dep, 20) withString:@" " startingAtIndex:0], cn, v.tag ? [NSString stringWithFormat:@"#%lx", (long)v.tag] : @"", r.origin.x, r.origin.y, r.size.width, r.size.height,
+                        off ? @" H" : @"", (!off && v.alpha < 0.99) ? [NSString stringWithFormat:@" a%.2f", v.alpha] : @"",
                         v.layer.mask ? @" M" : @"", v.layer.cornerRadius > 0.5 ? [NSString stringWithFormat:@" r%.0f/%lu", v.layer.cornerRadius, (unsigned long)v.layer.maskedCorners] : @"",
-                        ba > 0.02 ? [NSString stringWithFormat:@" bg%.2f/%.2f", bw, ba] : @"", v.layer.animationKeys.count ? @" anim" : @""];
+                        (hasC && a1 > 0.02) ? [NSString stringWithFormat:@" bg%02X%02X%02X/%.2f", (int)(r1 * 255), (int)(g1 * 255), (int)(b1 * 255), a1] : @"", v.layer.animationKeys.count ? @" anim" : @""];
                     n++;
                 }
+                if (off) return;
                 for (UIView *c in v.subviews) walk(c, dep + 1);
             };
             walk = impl;
@@ -2072,14 +2086,14 @@ static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
         }
     } @catch (NSException *e) {}
 }
-__attribute__((unused)) static void KKSwDiagStart(void) {
-    static int runs; if (gSB || runs >= 3) return; runs++;
-    gSwDiag = [NSMutableString stringWithFormat:@"KeyKit %@ 切换诊断 %@ %@\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, [NSDate date]];
+static void KKSwDiagStart(void) {
+    static CFAbsoluteTime lastSw; if (gSB || gModeSwitchAt <= 0 || gModeSwitchAt == lastSw) return; lastSw = gModeSwitchAt;   // 2.10.43：每次换过输入法后的第一次弹键盘才记（粘贴时再弹不会覆盖）
+    gSwDiag = [NSMutableString stringWithFormat:@"KeyKit %@ 弹键盘诊断 %@ %@\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, [NSDate date]];
     CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
-    for (int i = 0; i <= 12; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKSwDiagSample(i, t0); });
+    for (int i = 0; i <= 13; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.04 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKSwDiagSample(i, t0); });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIPasteboard.generalPasteboard.string = gSwDiag; gSwDiag = nil; gSwDiagAt = CFAbsoluteTimeGetCurrent();
-        KKToast(@"切换诊断已复制");
+        KKToast(@"弹键盘诊断已复制");
     });
 }
 // 2.10.36：切到第三方键盘时，App 自己贴在键盘顶上的栏（如 Reynard 的 Done 栏）会跟着键盘高度回弹一下，
@@ -5355,6 +5369,7 @@ static void KKKeyboardDidShow(NSString *bid) {
             gKBAnimating = YES;
             if (!gDiagTLDone && CFAbsoluteTimeGetCurrent() - gSwitchAt > 1.0) { gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; }
             KKTL(@"WillShow");
+            if (!KKExtKBNow() && KKOn()) KKSwDiagStart();   // 2.10.43 弹键盘诊断（换过输入法后的第一次弹出）
             KKSettle(0.8);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色（2.9.70：0.45→0.8，Reynard 完成栏晚到）
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             // 兜底：DidShow 没来也在 0.6s 后恢复
