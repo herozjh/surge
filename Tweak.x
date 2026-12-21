@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.38"
+#define KKVERSION @"2.10.39"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -5340,7 +5340,16 @@ static void KKKeyboardDidShow(NSString *bid) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
             KKExtCoverEnd(NO);   // 2.10.33 盖条；2.10.38 停用：它在键盘窗口里、位置压着 App 的 Done 栏，切换时把栏盖成一块浅灰（闪）；候选栏已给 0，不再需要
-            if (gExtKB && KKOn() && !gSB) { gExtSwitchAt = CFAbsoluteTimeGetCurrent(); }   // 2.10.36；2.10.37 去掉栏下垫色（候选栏给 0 后 Done 栏已不弹，垫色反而让栏闪白）
+            {   // 2.10.39：切到第三方那一瞬间，旧候选栏（系统默认 我 你 不 好…）还在原位画一下，压在 Done 栏上闪 → 直接把它透明掉；切回系统键盘恢复
+                static __weak UIView *hidAV;
+                if (gExtKB && KKOn() && !gSB) {
+                    gExtSwitchAt = CFAbsoluteTimeGetCurrent();
+                    UIView *av = gAV; hidAV = av; av.alpha = 0;
+                    for (NSNumber *dl in @[@0.03, @0.08, @0.16, @0.3]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dl.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (KKExtKBNow() && gAV) { hidAV = gAV; if (gAV.bounds.size.height > 1 || gAV.alpha > 0) gAV.alpha = 0; } });
+                    CFAbsoluteTime t0 = gExtSwitchAt;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (gExtSwitchAt == t0) { UIView *h = hidAV; h.alpha = 1; } });
+                } else { UIView *h = hidAV; if (h) h.alpha = 1; hidAV = nil; if (gAV.alpha < 1) gAV.alpha = 1; }
+            }
             if (NO && gExtKB && gSysKBH > 0 && KKOn()) {   // 2.9.87（方案 A）：不做切换防跳，不补底边距
                 gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
                 // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
@@ -5360,7 +5369,7 @@ static void KKKeyboardDidShow(NSString *bid) {
             if (KKOn()) {
                 UIWindow *kw = nil;
                 for (UIView *b in gBackdrops.allObjects) if (b.window) { kw = b.window; break; }
-                if (kw) { CATransition *t = [CATransition animation]; t.type = kCATransitionFade; t.duration = 0.18; [kw.layer addAnimation:t forKey:@"kkSwitchFade"]; }
+                if (kw && !gExtKB) { CATransition *t = [CATransition animation]; t.type = kCATransitionFade; t.duration = 0.18; [kw.layer addAnimation:t forKey:@"kkSwitchFade"]; }   // 2.10.39：切到第三方不再淡入淡出（旧字母键虚影叠在讯飞上，看着像闪）
             }
             for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
             [gAV setNeedsLayout];
