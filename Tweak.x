@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.30"
+#define KKVERSION @"2.10.31"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -231,7 +231,7 @@ static void KKLoadPrefs(void) {
     gOn = [m[@"Enabled"] boolValue];
     gStyle26 = gOn;   // 2.10.25：用户要所有主题都是 iOS 26 风格，不再看开关
     gSafeMode = NO;   // 2.9.7：设置页去掉「安全模式」，旧存值一律忽略（不会卡在安全模式）
-    gFuncGrey = [m[@"FuncKeyColor"] integerValue] == 1;
+    gFuncGrey = NO;   // 2.10.31：iOS 26 功能键同字母键，设置已删
     {
         NSInteger th = [m[@"Theme"] integerValue];
         gPicTheme = 0; gPicDark = NO;
@@ -1559,8 +1559,7 @@ static void KKStyleGlassTint(UIView *tint, UITraitCollection *tc) {
     BOOL dark = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL ce = KKOn() && KKB(@"ColorsEnabled");
     UIColor *bg = ce ? KKHexColor(KKS(dark ? @"KbBgD" : @"KbBgL")) : nil;
-    CGFloat strength = KKD(dark ? @"TintD" : @"TintL");
-    if (strength <= 0 || strength > 1) strength = dark ? 0.45 : 0.5;
+    CGFloat strength = dark ? 0.45 : 0.5;   // 2.10.31：着色浓度滑块已删（iOS 26 下固定）
     // iOS 26 风格：默认毛玻璃（底色 70% 盖在系统材质上，按键仍是不透明白）；关了毛玻璃 / 降低透明度时不透明
     if (gStyle26) strength = KKBlurWanted() ? (dark ? 0.38 : 0.40) : 1;   // 2.10.30：IMG_3498 底 #E4E6E7 完全没透出后面的深紫，0.72→0.40
     if (gPicTheme) { bg = nil; strength = 1; dark = gPicDark; }   // 图片主题：图片下面垫不透明底色（不透明度滑块用）
@@ -3628,13 +3627,6 @@ static UIKBGradient *KKGlassGradient(CGRect kf) {
 }
 // 2.10.25：Liquid Glass（用户按预览图 C 选定）：键下底图外扩一圈压进键里（透镜折射）+ 微糊（缩小再放大，不用 CoreImage），
 // 白玻璃层、内发光一圈、上亮下弱的镜面边；无暗边、无阴影
-static BOOL KKKeyTranslucentOK(CGContextRef cx, id g) {
-    if (gPicTheme || !gStyle26 || !KKB(@"KeyTranslucent") || KKB(@"ColorsEnabled") || !KKBlurWanted() || !cx) return NO;
-    if (CGBitmapContextGetBitsPerPixel(cx) == 0) return NO;
-    CGImageAlphaInfo ai = CGBitmapContextGetAlphaInfo(cx);
-    if (ai == kCGImageAlphaNone || ai == kCGImageAlphaNoneSkipFirst || ai == kCGImageAlphaNoneSkipLast) return NO;
-    return !KKGradBlue(g);
-}
 static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback) {
     CGContextSetFillColorWithColor(cx, KKBaseColor(gPicDark).CGColor); CGContextFillRect(cx, r);
     CGRect U, KB; KKPicAreas(&U, &KB);
@@ -3766,12 +3758,12 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         }
         // iOS 26：按键圆角 8.5pt（iOS 26 真机截图量得 ≈8.5pt）；「键盘圆角」开着时也用同样圆角
         if (gStyle26 || gPicTheme || KKB(@"KeyRound")) KKRoundGeometry(t, 8.5);
-        NSInteger sm = colors ? [KKP(@"ShadowMode") integerValue] : 0;
+        NSInteger sm = 1;   // 2.10.31：iOS 26 一律无阴影（阴影/描边设置已删）
         // iOS 26 风格 / 图片主题：除非自定义了阴影，一律无阴影
         if ((gStyle26 || pic) && sm != 2) KKStripShadow(t);
         // 阴影：0 跟随系统 1 关闭 2 自定义；质感按键默认加一点描边和阴影（图片主题时不改）
         if (!pic) {
-            double sw = colors ? KKD(@"StrokeW") : 0;
+            double sw = 0;
             if (texture && sw <= 0) sw = 0.5;
             if (sm != 0 || sw > 0 || texture) {
                 NSArray *all = [t.renderEffects copy] ?: @[];
@@ -4219,10 +4211,6 @@ static void KKFDSchedule(void) {
                         CGContextDrawLinearGradient(cx, gg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMaxY(r)), kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
                         CGGradientRelease(gg);
                     } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
-                } else if (KKKeyTranslucentOK(cx, g)) {
-                    // 2.10.29 实验：默认主题半透明键（IMG_3494 参考）。只在带 alpha 的位图里画，避免不带 alpha 时变黑
-                    CGContextClearRect(cx, r);
-                    CGContextSetFillColorWithColor(cx, [c colorWithAlphaComponent:gKBLight ? 0.78 : 0.70].CGColor); CGContextFillRect(cx, r);
                 } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
                 CGContextRestoreGState(cx);
                 KKFD(@"ourfill");
