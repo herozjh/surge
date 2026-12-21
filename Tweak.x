@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.35"
+#define KKVERSION @"2.10.36"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1585,6 +1585,7 @@ static CGFloat KKCompatH(void) {
     }
     return -1;
 }
+static CFAbsoluteTime gExtSwitchAt;   // 2.10.36：切到第三方的时刻（候选栏先给 0）
 static BOOL KKExtHolding(void) {
     if (gExtHoldH <= 0) return NO;
     if (CFAbsoluteTimeGetCurrent() - gExtHoldAt > 1.5) { gExtHoldH = 0; return NO; }
@@ -2070,7 +2071,7 @@ static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
         }
     } @catch (NSException *e) {}
 }
-static void KKSwDiagStart(void) {
+__attribute__((unused)) static void KKSwDiagStart(void) {
     static int runs; if (gSB || runs >= 3) return; runs++;
     gSwDiag = [NSMutableString stringWithFormat:@"KeyKit %@ 切换诊断 %@ %@\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, [NSDate date]];
     CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
@@ -2078,6 +2079,59 @@ static void KKSwDiagStart(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIPasteboard.generalPasteboard.string = gSwDiag; gSwDiag = nil; gSwDiagAt = CFAbsoluteTimeGetCurrent();
         KKToast(@"切换诊断已复制");
+    });
+}
+// 2.10.36：切到第三方键盘时，App 自己贴在键盘顶上的栏（如 Reynard 的 Done 栏）会跟着键盘高度回弹一下，
+// 栏和键盘之间露出后面的网页（深色背景 + 输入框圆角 = 录屏里两侧的黑角）。在这种栏的正下方垫一条键盘色（栏底往下 40pt，
+// 垫在栏后面），0.8 秒后淡出。
+static NSMutableArray *gGapFills;
+static void KKGapFillEnd(void) {
+    NSArray *a = gGapFills; gGapFills = nil;
+    for (UIView *f in a) [UIView animateWithDuration:0.12 animations:^{ f.alpha = 0; } completion:^(BOOL d) { [f removeFromSuperview]; }];
+}
+static void KKGapFillScan(void) {
+    CGFloat top = gKBFrame.origin.y; if (gKBFrame.size.height < 100) return;
+    CGFloat W = UIScreen.mainScreen.bounds.size.width;
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if (![sc isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)sc).windows) {
+            if (w.hidden || w.windowLevel > 1 || [NSStringFromClass(w.class) containsString:@"Keyboard"] || [w isKindOfClass:objc_getClass("UITextEffectsWindow")]) continue;
+            NSMutableArray *q = [NSMutableArray arrayWithObject:w]; NSUInteger qi = 0;
+            while (qi < q.count && qi < 3000) {
+                UIView *v = q[qi++];
+                if (v.hidden || v.alpha < 0.01) continue;
+                CGRect r = [v convertRect:v.bounds toView:nil];
+                if (v != w && v.superview && v.tag != 0x6B6D && r.size.width >= W * 0.9 && r.size.height >= 20 && r.size.height <= 80 && fabs(CGRectGetMaxY(r) - top) < 3) {
+                    BOOL have = NO; for (UIView *f in gGapFills) if (objc_getAssociatedObject(f, &gGapFills) == v) { have = YES; break; }
+                    if (!have) {
+                        UIView *f = [UIView new]; f.tag = 0x6B6D; f.userInteractionEnabled = NO;
+                        BOOL dark = w.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+                        f.backgroundColor = dark ? [UIColor colorWithRed:43/255.0 green:43/255.0 blue:46/255.0 alpha:1] : [UIColor colorWithRed:230/255.0 green:231/255.0 blue:236/255.0 alpha:1];
+                        objc_setAssociatedObject(f, &gGapFills, v, OBJC_ASSOCIATION_ASSIGN);
+                        [v.superview insertSubview:f belowSubview:v];
+                        if (!gGapFills) gGapFills = [NSMutableArray array];
+                        [gGapFills addObject:f];
+                    }
+                    continue;   // 栏里面不再往下找
+                }
+                [q addObjectsFromArray:v.subviews];
+            }
+        }
+    }
+}
+static void KKGapFillStart(void) {
+    for (UIView *f in gGapFills) [f removeFromSuperview]; gGapFills = nil;
+    static int gen; int g = ++gen;
+    for (int i = 0; i <= 48; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.0167 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (g != gen) return;
+        if (i == 48 || !KKExtKBNow()) { KKGapFillEnd(); return; }
+        if (i < 14 || i % 6 == 0) KKGapFillScan();
+        for (UIView *f in gGapFills) {
+            UIView *bar = objc_getAssociatedObject(f, &gGapFills);
+            if (!bar.superview || bar.superview != f.superview) { f.hidden = YES; continue; }
+            CGRect b = bar.frame;   // 模型位置（动画终点）
+            f.frame = CGRectMake(b.origin.x, b.origin.y, b.size.width, b.size.height + 40);
+        }
     });
 }
 static void KKRestoreSystemViews(void) {
@@ -2691,7 +2745,7 @@ static void KKGridBG(UIView *v) {
 }
 %new
 - (double)kk_prefH:(double)h {
-    if (KKExtKBNow()) return KKExtHolding() ? 0 : h;   // 2.9.76：保持高度期间系统候选栏不算进第三方键盘
+    if (KKExtKBNow()) return (KKExtHolding() || CFAbsoluteTimeGetCurrent() - gExtSwitchAt < 1.5) ? 0 : h;   // 2.10.36：切换一开始系统候选栏就给 0，系统不先报带候选栏的中间高度（Reynard 的 Done 栏就不会先弹）   // 2.9.76：保持高度期间系统候选栏不算进第三方键盘
     // 系统本来不显示候选栏的输入框（如 Safari 地址栏的英文键盘）：我们强制显示时给工具栏需要的高度
     if (h <= 0 && gForcedAssist && KKEmbedWanted()) return KKSharedMode() ? MAX(KKSharedTargetH(), 30) : KKEmbedH();
     if (h > 0 && KKSharedMode()) {
@@ -5286,7 +5340,7 @@ static void KKKeyboardDidShow(NSString *bid) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
             if (gExtKB && KKOn() && !gSB) KKExtCoverStart(); else KKExtCoverEnd(NO);   // 2.10.33
-            if (gExtKB && KKOn()) KKSwDiagStart();   // 2.10.34 诊断
+            if (gExtKB && KKOn() && !gSB) { gExtSwitchAt = CFAbsoluteTimeGetCurrent(); KKGapFillStart(); }   // 2.10.36（诊断 KKSwDiagStart 已停用）
             if (NO && gExtKB && gSysKBH > 0 && KKOn()) {   // 2.9.87（方案 A）：不做切换防跳，不补底边距
                 gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
                 // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
