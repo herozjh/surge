@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.25"
+#define KKVERSION @"2.10.26"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2166,7 +2166,16 @@ static void KKLayoutShared(UIView *av) {
     }
     if (tb.superview != av) [av addSubview:tb];
     tb.hidden = NO;
-    tb.frame = CGRectMake(0, H - th, W, th);
+    // 2.10.26：按钮在候选栏这块里上下居中（IMG_3481 上空约 32pt、下空约 9pt）：上空 = 按钮到面板顶，下空 = 按钮到下面那排键（键间空隙）
+    CGFloat ty = H - th;
+    if ([KKP(@"ToolbarStyle") integerValue] == 0 && gKeyVisH >= 28 && gKeyGapY >= 0 && fabs(th - gKeyCellH) < 0.5) {
+        CGFloat bh = MIN(KKBtnH(), th - 2);
+        CGFloat by = MAX(0, MIN(th - bh, th - bh - (gKeyGapY - gKeyVisTop)));
+        CGFloat above = H - th + by, below = gKeyGapY;
+        CGFloat d = round((above - below) / 2);
+        if (d > 0) ty -= MIN(d, H - th + by);   // 按钮不会移出候选栏这块
+    }
+    tb.frame = CGRectMake(0, ty, W, th);
     [av bringSubviewToFront:tb];
     KKAlignToTopRow(tb);
 }
