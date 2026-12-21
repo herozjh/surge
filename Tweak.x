@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.56"
+#define KKVERSION @"2.10.57"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3268,6 +3268,10 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     if (win) {
         CGRect r = [dock convertRect:CGRectMake(0, cy - bh / 2, W, bh) toView:win];
         CGFloat db = win.bounds.size.height - CGRectGetMaxY(r);
+        // 2.10.56：首次弹出时键盘还在往上滑，底栏在屏幕外 → 按屏幕圆角算出的边距很大，按钮被挤窄（IMG_3527）。
+        // 底栏没贴到屏幕底时，按「底栏最终贴屏幕底」估算
+        CGRect dk = [dock convertRect:dock.bounds toView:win];
+        if (fabs(CGRectGetMaxY(dk) - win.bounds.size.height) > 1) db = dock.bounds.size.height - (cy + bh / 2);
         side = MAX(side, ceil(KKCornerClear(KKScreenCornerRadius() * 1.1, MAX(0, db), 5.5)) + 1);
         CGFloat lx = CGRectGetMinX(r), rx = win.bounds.size.width - CGRectGetMaxX(r);
         side = MAX(side - MIN(lx, rx), kKKEdge);
