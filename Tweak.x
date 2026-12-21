@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.47"
+#define KKVERSION @"2.10.48"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2054,9 +2054,9 @@ static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
         if (top < 0) top = kb.size.height > 50 ? kb.origin.y : UIScreen.mainScreen.bounds.size.height - 360;
         CGFloat cr = 0, cg = 0, cb = 0, ca = 0; UIColor *good = KKGoodHC(NO); if (good) [good getRed:&cr green:&cg blue:&cb alpha:&ca];
         [gSwDiag appendFormat:@"\n#%d %.2fs hostTop %.0f KB %@ anim%d settle%.2f goodL %02X%02X%02X ext%d\n", i, CFAbsoluteTimeGetCurrent() - t0, top, NSStringFromCGRect(kb), gKBAnimating, gSettleUntil - CFAbsoluteTimeGetCurrent(), (int)(cr * 255), (int)(cg * 255), (int)(cb * 255), KKExtKBNow()];
-        CGRect band = CGRectMake(0, top - 50, 14, 140);
+        CGRect band = CGRectMake(0, 440, 14, 404);   // 2.10.48：固定下半屏左边一条；只看键盘相关窗口
         for (UIWindow *w in wins) {
-            if (w.hidden) continue;
+            if (w.hidden || w.windowLevel < 0.5) continue;
             __block NSUInteger n = 0;
             __block void (^walk)(UIView *, int);
             void (^impl)(UIView *, int) = ^(UIView *v, int dep) {
@@ -2117,8 +2117,8 @@ static void KKSwDiagStart(void) {
     static CFAbsoluteTime lastSw = -1; if (gSB || gModeSwitchAt == lastSw) return; lastSw = gModeSwitchAt;   // 2.10.47：启动后第一次弹出也记（含讯飞）   // 2.10.43：每次换过输入法后的第一次弹键盘才记（粘贴时再弹不会覆盖）
     gSwDiag = [NSMutableString stringWithFormat:@"KeyKit %@ 弹键盘诊断 %@ %@\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, [NSDate date]];
     CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
-    for (int i = 0; i <= 13; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.04 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKSwDiagSample(i, t0); });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    for (int i = 0; i <= 24; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKSwDiagSample(i, t0); });   // 2.10.48：拉到 1.2 秒
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIPasteboard.generalPasteboard.string = gSwDiag; gSwDiag = nil; gSwDiagAt = CFAbsoluteTimeGetCurrent();
         KKToast(@"弹键盘诊断已复制");
     });
