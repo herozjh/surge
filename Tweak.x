@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.49"
+#define KKVERSION @"2.10.50"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1508,6 +1508,13 @@ static CGFloat KKCornerClear(CGFloat R, CGFloat dy, CGFloat r) {
     if (a <= b) return R;
     return MAX(0, R - sqrt(a * a - b * b) - r);
 }
+// 2.9.79：低饱和彩色图标，按动作固定一种颜色
+static UIColor *KKActionTint(NSString *aid) {
+    static NSArray *cols; if (!cols) cols = @[KKRGB(0x5B8DEF), KKRGB(0xD9A23B), KKRGB(0x4FA36B), KKRGB(0x8C7AE6), KKRGB(0xD9667B), KKRGB(0x3BA7B5)];
+    aid = aid ?: @"";
+    NSUInteger hsh = 0; for (NSUInteger i = 0; i < aid.length; i++) hsh = hsh * 31 + [aid characterAtIndex:i];
+    return cols[hsh % cols.count];
+}
 static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     NSArray *info = KKActionMap()[aid];
     KKButton *b = [KKButton buttonWithType:UIButtonTypeSystem];
@@ -1529,12 +1536,7 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
         NSArray *pc = KKPillColors();
         b.backgroundColor = pc[0];
         b.tintColor = pc[1];
-        if (KKB(@"ToolColorIcons")) {   // 2.9.79：低饱和彩色图标，按动作固定一种颜色
-            static NSArray *cols; if (!cols) cols = @[KKRGB(0x5B8DEF), KKRGB(0xD9A23B), KKRGB(0x4FA36B), KKRGB(0x8C7AE6), KKRGB(0xD9667B), KKRGB(0x3BA7B5)];
-            NSString *aid = b.actionID ?: @"";
-            NSUInteger hsh = 0; for (NSUInteger i = 0; i < aid.length; i++) hsh = hsh * 31 + [aid characterAtIndex:i];
-            b.tintColor = cols[hsh % cols.count];
-        }
+        if (KKB(@"ToolColorIcons") && !KKExtKB()) b.tintColor = KKActionTint(b.actionID);   // 2.9.79 彩色图标；2.10.50 讯飞下保持默认
         KKPicGlyphShadow(b);
         [b setTitleColor:b.tintColor forState:UIControlStateNormal];
         KKKeyFace(b);
@@ -3279,13 +3281,13 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         box.globeBG.hidden = NO;
         box.globeBG.frame = CGRectMake(round(cx(0) - bw / 2), round(cy - bh / 2), bw, bh);
         k = 1;
-        globe.tintColor = KKB(@"ToolColorIcons") ? KKRandIconColor(0) : KKPillColors()[1];   // 2.9.95：开「彩色图标」时地球随机彩色
+        globe.tintColor = (KKB(@"ToolColorIcons") && !KKExtKB()) ? KKRandIconColor(0) : KKPillColors()[1];   // 2.9.95：开「彩色图标」时地球随机彩色
     } else box.globeBG.hidden = YES;
     if (mOn) {
         box.micBG = KKDockBG(dock, box.micBG);
         box.micBG.hidden = NO;
         box.micBG.frame = CGRectMake(round(cx(N - 1) - bw / 2), round(cy - bh / 2), bw, bh);
-        mic.tintColor = KKB(@"ToolColorIcons") ? KKRandIconColor(1) : KKPillColors()[1];   // 2.9.95：右下角系统按钮同上
+        mic.tintColor = (KKB(@"ToolColorIcons") && !KKExtKB()) ? KKRandIconColor(1) : KKPillColors()[1];   // 2.9.95：右下角系统按钮同上
     } else box.micBG.hidden = YES;
     if (!slotsItems) { box.hidden = YES; return; }
     box.hidden = NO;
@@ -3298,6 +3300,11 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     for (NSUInteger i = 0; i < n; i++) {
         NSUInteger page = i / slotsItems, j = i % slotsItems;
         box.buttons[i].frame = CGRectMake(page * boxW + pad + j * step, 0, bw, bh);
+        if ([box.buttons[i] isKindOfClass:KKButton.class]) {   // 2.10.50：切到讯飞时底栏图标回默认色，切回系统键盘再彩色
+            KKButton *db = (KKButton *)box.buttons[i];
+            UIColor *t = (KKB(@"ToolColorIcons") && !KKExtKB()) ? KKActionTint(db.actionID) : KKPillColors()[1];
+            if (![db.tintColor isEqual:t]) { db.tintColor = t; [db setTitleColor:t forState:UIControlStateNormal]; }
+        }
     }
     NSUInteger pages = (n + slotsItems - 1) / slotsItems;
     box.contentSize = CGSizeMake(MAX(pages, (NSUInteger)1) * boxW, bh);
