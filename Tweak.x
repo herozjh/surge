@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.37"
+#define KKVERSION @"2.10.38"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2004,7 +2004,7 @@ static void KKExtCoverEnd(BOOL fade) {
     if (!fade) { [c removeFromSuperview]; return; }
     [UIView animateWithDuration:0.12 animations:^{ c.alpha = 0; } completion:^(BOOL f) { [c removeFromSuperview]; }];
 }
-static void KKExtCoverStart(void) {
+__attribute__((unused)) static void KKExtCoverStart(void) {
     KKExtCoverEnd(NO);
     int gen = ++gExtCoverGen;
     __block BOOL seen = NO;
@@ -5339,7 +5339,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
-            if (gExtKB && KKOn() && !gSB) KKExtCoverStart(); else KKExtCoverEnd(NO);   // 2.10.33
+            KKExtCoverEnd(NO);   // 2.10.33 盖条；2.10.38 停用：它在键盘窗口里、位置压着 App 的 Done 栏，切换时把栏盖成一块浅灰（闪）；候选栏已给 0，不再需要
             if (gExtKB && KKOn() && !gSB) { gExtSwitchAt = CFAbsoluteTimeGetCurrent(); }   // 2.10.36；2.10.37 去掉栏下垫色（候选栏给 0 后 Done 栏已不弹，垫色反而让栏闪白）
             if (NO && gExtKB && gSysKBH > 0 && KKOn()) {   // 2.9.87（方案 A）：不做切换防跳，不补底边距
                 gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
