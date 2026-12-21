@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.33"
+#define KKVERSION @"2.10.34"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2024,6 +2024,55 @@ static void KKExtCoverStart(void) {
         }
         if (gExtCover.superview != w) [w addSubview:gExtCover]; else [w bringSubviewToFront:gExtCover];
         gExtCover.frame = r;
+    });
+}
+// 2.10.34 诊断：切到第三方键盘后 0–0.6 秒，每 0.05 秒记一次：键盘 frame，以及所有窗口里压在屏幕左边 0–14pt、
+// 键盘顶附近（上 70 / 下 90pt）的可见视图（类名、动画中的实际位置、底色、圆角、遮罩、alpha）。0.65 秒后放剪贴板。
+static NSMutableString *gSwDiag; static CFAbsoluteTime gSwDiagAt;
+static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
+    @try {
+        CGRect kb = gKBFrame;
+        [gSwDiag appendFormat:@"\n#%d %.2fs KB %@ ext%d av%@ cover%@\n", i, CFAbsoluteTimeGetCurrent() - t0, NSStringFromCGRect(kb), KKExtKBNow(), gAV.window ? NSStringFromCGRect([gAV convertRect:gAV.bounds toView:nil]) : @"-", gExtCover.superview ? NSStringFromCGRect(gExtCover.frame) : @"-"];
+        CGFloat top = kb.size.height > 50 ? kb.origin.y : UIScreen.mainScreen.bounds.size.height - 360;
+        CGRect band = CGRectMake(0, top - 70, 14, 160);
+        NSMutableArray *wins = [NSMutableArray array];
+        for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) if ([sc isKindOfClass:UIWindowScene.class]) [wins addObjectsFromArray:((UIWindowScene *)sc).windows];
+        for (UIWindow *w in wins) {
+            if (w.hidden) continue;
+            __block NSUInteger n = 0;
+            __block void (^walk)(UIView *, int);
+            void (^impl)(UIView *, int) = ^(UIView *v, int dep) {
+                if (v.hidden || v.alpha < 0.01 || n > 40 || dep > 30) return;
+                CALayer *pl = v.layer.presentationLayer ?: v.layer;
+                CGRect r = [(w.layer.presentationLayer ?: w.layer) convertRect:pl.bounds fromLayer:pl];
+                if (v != w && CGRectIntersectsRect(r, band)) {
+                    NSString *cn = NSStringFromClass(v.class);
+                    CGFloat bw = -1, ba = 0; UIColor *bc = v.backgroundColor ?: (v.layer.backgroundColor ? [UIColor colorWithCGColor:v.layer.backgroundColor] : nil); if (bc) [bc getWhite:&bw alpha:&ba];
+                    [gSwDiag appendFormat:@"%@%@%@ %.0f,%.0f %.0fx%.0f%@%@%@%@%@\n", [@"" stringByPaddingToLength:MIN(dep, 20) withString:@" " startingAtIndex:0], cn, v.tag ? [NSString stringWithFormat:@"#%lx", (long)v.tag] : @"", r.origin.x, r.origin.y, r.size.width, r.size.height,
+                        v.alpha < 0.99 ? [NSString stringWithFormat:@" a%.2f", v.alpha] : @"",
+                        v.layer.mask ? @" M" : @"", v.layer.cornerRadius > 0.5 ? [NSString stringWithFormat:@" r%.0f/%lu", v.layer.cornerRadius, (unsigned long)v.layer.maskedCorners] : @"",
+                        ba > 0.02 ? [NSString stringWithFormat:@" bg%.2f/%.2f", bw, ba] : @"", v.layer.animationKeys.count ? @" anim" : @""];
+                    n++;
+                }
+                for (UIView *c in v.subviews) walk(c, dep + 1);
+            };
+            walk = impl;
+            NSUInteger before = gSwDiag.length;
+            [gSwDiag appendFormat:@"[%@ lvl%.0f]\n", NSStringFromClass(w.class), w.windowLevel];
+            impl(w, 0);
+            walk = nil;
+            if (n == 0) [gSwDiag deleteCharactersInRange:NSMakeRange(before, gSwDiag.length - before)];
+        }
+    } @catch (NSException *e) {}
+}
+static void KKSwDiagStart(void) {
+    static int runs; if (gSB || runs >= 3) return; runs++;
+    gSwDiag = [NSMutableString stringWithFormat:@"KeyKit %@ 切换诊断 %@ %@\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, [NSDate date]];
+    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+    for (int i = 0; i <= 12; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKSwDiagSample(i, t0); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIPasteboard.generalPasteboard.string = gSwDiag; gSwDiag = nil; gSwDiagAt = CFAbsoluteTimeGetCurrent();
+        KKToast(@"切换诊断已复制");
     });
 }
 static void KKRestoreSystemViews(void) {
@@ -5112,7 +5161,7 @@ static void KKDiagDump(NSString *bid) {
             [d appendFormat:@"\n%@时间线(%lu):\n", gExtKB ? @"[切第三方后] " : @"", (unsigned long)gDiagTL.count];
             if (gDiagTL.count) { [d appendString:[gDiagTL componentsJoinedByString:@"\n"]]; gDiagTLDone = YES; }
             if (gUnsandboxed) [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
-            else UIPasteboard.generalPasteboard.string = d;
+            else if (CFAbsoluteTimeGetCurrent() - gSwDiagAt > 5) UIPasteboard.generalPasteboard.string = d;   // 2.10.34：别盖掉切换诊断
         } @catch (NSException *e) {}
     });
 }
@@ -5232,6 +5281,7 @@ static void KKKeyboardDidShow(NSString *bid) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
             if (gExtKB && KKOn() && !gSB) KKExtCoverStart(); else KKExtCoverEnd(NO);   // 2.10.33
+            if (gExtKB && KKOn()) KKSwDiagStart();   // 2.10.34 诊断
             if (NO && gExtKB && gSysKBH > 0 && KKOn()) {   // 2.9.87（方案 A）：不做切换防跳，不补底边距
                 gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
                 // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
