@@ -1525,9 +1525,9 @@ static KKButton *KKMakeButton(NSString *aid, BOOL label, BOOL pill, CGFloat h) {
     // 按键风格 / iOS 26：线条图标、常规字重、比按钮小一号，颜色统一深灰
     if (pill || gStyle26) img = KKOutlineSymbol(sym, label ? 12 : (pill ? KKToolGlyph() : 15), UIImageSymbolWeightRegular);
     if (!img) img = KKSymbol(sym, label ? 12 : (pill ? KKBtnIcon() : 15), UIImageSymbolWeightRegular);
-    // 2.10.58：细长图标（套壳截图的 iphone 等）看着比别的小：按 1.2 倍字号重画
+    // 2.10.58：细长图标（套壳截图的 iphone 等）看着比别的小：按 1.12 倍字号重画（和别的图标视觉一致，不显大）
     if (img && pill && !label && img.size.width < img.size.height * 0.72) {
-        UIImage *big = KKOutlineSymbol(sym, KKToolGlyph() * 1.2, UIImageSymbolWeightRegular);
+        UIImage *big = KKOutlineSymbol(sym, KKToolGlyph() * 1.12, UIImageSymbolWeightRegular);
         if (big) img = big;
     }
     if (img) [b setImage:img forState:UIControlStateNormal];
