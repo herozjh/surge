@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.52"
+#define KKVERSION @"2.10.53"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3974,7 +3974,11 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             UIColor *ac = gPicTheme ? KKPicAccent() : (colors ? KKHexColor(KKS(light ? @"AccentL" : @"AccentD")) : nil);
             // 2.10.52：没选配色方案（手动调色）时，蓝色回车跟「功能键底色」走，字色用功能键文字色，没设就按底色深浅自动黑/白
             BOOL useFunc = NO;
-            if (!ac && !gPicTheme && colors) { ac = KKHexColor(KKS(light ? @"FuncBgL" : @"FuncBgD")); useFunc = ac != nil; }
+            if (!ac && !gPicTheme && colors) {
+                ac = KKHexColor(KKS(light ? @"FuncBgL" : @"FuncBgD"));
+                if (!ac) ac = light ? KKRGB(0xFFFFFF) : KKRGB(0x3E3E40);   // 2.10.53：功能键底色「跟随系统」时用系统功能键色（iOS 26 浅白 / 深 #3E3E40），不留蓝
+                useFunc = YES;
+            }
             UIKBGradient *ag = ac ? KKKeyGradient(ac) : nil;
             if (ag) {
                 if (gPicTheme) objc_setAssociatedObject(ag, kKKGrad2Key, @[KKMix(ac, UIColor.whiteColor, 0.15), KKMix(ac, UIColor.blackColor, 0.15)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
