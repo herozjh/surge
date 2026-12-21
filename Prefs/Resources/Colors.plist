@@ -7,10 +7,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>开启后按下面的颜色绘制按键和键盘背景；没设置的颜色跟随系统。浅色、深色分别设置，跟随键盘的浅色 / 深色外观切换。颜色可在取色器里调透明度。使用画面主题时只有字色生效（按键底色、阴影描边和键盘背景跟随图片；没设字色时按图片深浅自动白字 / 深字），工具栏和底栏图标跟随功能键字色。修改后在上方输入框里试效果。</string>
-			<key>label</key>
-			<string>键盘配色</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -91,8 +87,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>字母、数字和符号键；英文键盘的空格也属于字符键。</string>
 			<key>label</key>
 			<string>字符键</string>
 		</dict>
@@ -139,8 +133,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>Shift、删除、123、地球仪等按键；拼音键盘的空格和换行也属于功能键。</string>
 			<key>label</key>
 			<string>功能键</string>
 		</dict>
@@ -187,8 +179,6 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>底色作为毛玻璃的着色；开了降低透明度时是不透明纯色。使用画面主题时不生效。</string>
 			<key>label</key>
 			<string>键盘背景</string>
 		</dict>
