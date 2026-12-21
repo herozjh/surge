@@ -2033,6 +2033,7 @@ __attribute__((unused)) static void KKExtCoverStart(void) {
 static NSMutableString *gSwDiag; static CFAbsoluteTime gSwDiagAt;
 static UIColor *KKGoodHC(BOOL dark);
 static CFAbsoluteTime gSettleUntil;
+static BOOL gKBWasHidden;
 static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
     // 2.10.43：改成弹键盘诊断：以键盘宿主（UIInputSetHostView）动画中的实际顶边为准，记左边 0–14pt、顶上 50 / 下 90pt 的各层视图
     @try {
@@ -5364,12 +5365,14 @@ static void KKKeyboardDidShow(NSString *bid) {
         }
         NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
         [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { KKReloadIfStale(); }];
+        [nc addObserverForName:UIKeyboardWillHideNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { gKBWasHidden = YES; }];   // 2.10.43
         [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             KKReloadIfStale();
             gKBAnimating = YES;
             if (!gDiagTLDone && CFAbsoluteTimeGetCurrent() - gSwitchAt > 1.0) { gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; }
             KKTL(@"WillShow");
-            if (!KKExtKBNow() && KKOn()) KKSwDiagStart();   // 2.10.43 弹键盘诊断（换过输入法后的第一次弹出）
+            if (!KKExtKBNow() && KKOn() && gKBWasHidden) KKSwDiagStart();   // 2.10.43 弹键盘诊断（换过输入法后的第一次从收起状态弹出）
+            gKBWasHidden = NO;
             KKSettle(0.8);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色（2.9.70：0.45→0.8，Reynard 完成栏晚到）
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             // 兜底：DidShow 没来也在 0.6s 后恢复
