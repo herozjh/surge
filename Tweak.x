@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.50"
+#define KKVERSION @"2.10.51"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1397,8 +1397,8 @@ static NSArray *KKPillColors(void) {
     agen = gPicAccGen;
     BOOL ce = KKB(@"ColorsEnabled");
     // 2.9.78：用户要工具栏 / 底栏按钮和字母键一样（同底色、同圆角、底部阴影）：取字母键的配色，不再跟功能键灰
-    UIColor *fl = ce ? KKHexColor(KKS(@"CharBgL")) : nil, *fd = ce ? KKHexColor(KKS(@"CharBgD")) : nil;
-    UIColor *tl = ce ? KKHexColor(KKS(@"CharFgL")) : nil, *td = ce ? KKHexColor(KKS(@"CharFgD")) : nil;
+    // 2.10.51：用户要工具栏 / 底栏不跟字符键自定义颜色走，保持默认（白 / #3E3E40）
+    (void)ce; UIColor *fl = nil, *fd = nil, *tl = nil, *td = nil;
     BOOL s26 = gStyle26, grey = NO;
     // 图片主题：工具栏按钮是自己的 UIKit 视图，可以真半透明（不走键盘渲染，不会黑键），和按键一样的玻璃感
     UIColor *pic = gPicTheme ? [UIColor colorWithWhite:1 alpha:gPicDark ? (grey ? 0.12 : 0.22) : (grey ? 0.40 : 0.60)] : nil;
