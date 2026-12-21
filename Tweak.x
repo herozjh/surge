@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.40"
+#define KKVERSION @"2.10.41"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2152,7 +2152,29 @@ static void KKSwitchFreezeStart(void) {
     snap.frame = [host convertRect:host.bounds toView:w]; snap.userInteractionEnabled = NO; snap.tag = 0x6B6E;
     [w addSubview:snap]; gSwitchFreeze = snap;
     int g = ++gSwitchFreezeGen;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (g == gSwitchFreezeGen) KKSwitchFreezeEnd(); });
+    // 2.10.41：不再按「键盘 frame 一变就撤」：讯飞有时先被放在多出来的一截下面（上面空一条、两边露黑），
+    // 要等讯飞的容器顶到键盘最上面（上方没有空条）再多等一帧才撤。最多 0.45 秒。
+    __block int okTicks = 0;
+    for (int i = 1; i <= 27; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.0167 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (g != gSwitchFreezeGen || !gSwitchFreeze) return;
+        if (i == 27 || !KKExtKBNow()) { KKSwitchFreezeEnd(); return; }
+        static Class cc, st; if (!cc) { cc = objc_getClass("_UIKBCompatInputView"); st = objc_getClass("_UISizeTrackingView"); }
+        BOOL settled = NO;
+        UIWindow *w = gSwitchFreeze.window;
+        NSMutableArray *q = w ? [NSMutableArray arrayWithObject:w] : [NSMutableArray array]; NSUInteger qi = 0;
+        while (qi < q.count && qi < 400) {
+            UIView *v = q[qi++]; if (v == gSwitchFreeze) continue;
+            if ([NSStringFromClass(v.class) isEqualToString:@"UIInputSetHostView"]) {
+                for (UIView *c in v.subviews) if ([c isKindOfClass:cc] && !c.hidden) for (UIView *x in c.subviews) if (st && [x isKindOfClass:st]) {
+                    CGFloat dt = [c convertRect:c.bounds toView:nil].origin.y - [v convertRect:v.bounds toView:nil].origin.y;
+                    if (fabs(dt) < 1 && c.bounds.size.height > 100) settled = YES;
+                }
+                continue;
+            }
+            [q addObjectsFromArray:v.subviews];
+        }
+        if (settled) { if (++okTicks >= 2) KKSwitchFreezeEnd(); } else okTicks = 0;
+    });
 }
 static void KKRestoreSystemViews(void) {
     gHostFill.hidden = YES;
@@ -5347,7 +5369,6 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         [nc addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-            if (gSwitchFreeze && KKExtKBNow()) { int g = gSwitchFreezeGen; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.03 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (g == gSwitchFreezeGen) KKSwitchFreezeEnd(); }); }   // 2.10.40：讯飞到位就撤快照
             // 2.9.86：第三方键盘被保持高度撑高的那一刻就重排（不等轮询）
             if (KKExtKBNow() && gExtExtra > 0.5 && gExtHoldH > 0 && gKBFrame.size.height > gExtHoldH + 1.5) {
                 gExtExtra = 0; gExtHoldH = 0; KKTL(@"撑高即重排");
