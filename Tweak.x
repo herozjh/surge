@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.29"
+#define KKVERSION @"2.10.30"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1562,7 +1562,7 @@ static void KKStyleGlassTint(UIView *tint, UITraitCollection *tc) {
     CGFloat strength = KKD(dark ? @"TintD" : @"TintL");
     if (strength <= 0 || strength > 1) strength = dark ? 0.45 : 0.5;
     // iOS 26 风格：默认毛玻璃（底色 70% 盖在系统材质上，按键仍是不透明白）；关了毛玻璃 / 降低透明度时不透明
-    if (gStyle26) strength = KKBlurWanted() ? (dark ? 0.66 : 0.72) : 1;
+    if (gStyle26) strength = KKBlurWanted() ? (dark ? 0.38 : 0.40) : 1;   // 2.10.30：IMG_3498 底 #E4E6E7 完全没透出后面的深紫，0.72→0.40
     if (gPicTheme) { bg = nil; strength = 1; dark = gPicDark; }   // 图片主题：图片下面垫不透明底色（不透明度滑块用）
     if (!bg) bg = KKBaseColor(dark);
     tint.backgroundColor = [bg colorWithAlphaComponent:CGColorGetAlpha(bg.CGColor) * strength];
