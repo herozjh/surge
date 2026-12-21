@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.28"
+#define KKVERSION @"2.10.29"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -220,7 +220,7 @@ static void KKLoadPrefs(void) {
     }
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
-    for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
+    for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"KeyTranslucent", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     // 2.10.15：带上版本号（换绘制方式后系统磁盘键盘缓存里还是旧灰图，2.10.14 诊断：我们已自己填色但画面不变），
@@ -3628,6 +3628,13 @@ static UIKBGradient *KKGlassGradient(CGRect kf) {
 }
 // 2.10.25：Liquid Glass（用户按预览图 C 选定）：键下底图外扩一圈压进键里（透镜折射）+ 微糊（缩小再放大，不用 CoreImage），
 // 白玻璃层、内发光一圈、上亮下弱的镜面边；无暗边、无阴影
+static BOOL KKKeyTranslucentOK(CGContextRef cx, id g) {
+    if (gPicTheme || !gStyle26 || !KKB(@"KeyTranslucent") || KKB(@"ColorsEnabled") || !KKBlurWanted() || !cx) return NO;
+    if (CGBitmapContextGetBitsPerPixel(cx) == 0) return NO;
+    CGImageAlphaInfo ai = CGBitmapContextGetAlphaInfo(cx);
+    if (ai == kCGImageAlphaNone || ai == kCGImageAlphaNoneSkipFirst || ai == kCGImageAlphaNoneSkipLast) return NO;
+    return !KKGradBlue(g);
+}
 static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback) {
     CGContextSetFillColorWithColor(cx, KKBaseColor(gPicDark).CGColor); CGContextFillRect(cx, r);
     CGRect U, KB; KKPicAreas(&U, &KB);
@@ -4212,6 +4219,10 @@ static void KKFDSchedule(void) {
                         CGContextDrawLinearGradient(cx, gg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMaxY(r)), kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
                         CGGradientRelease(gg);
                     } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
+                } else if (KKKeyTranslucentOK(cx, g)) {
+                    // 2.10.29 实验：默认主题半透明键（IMG_3494 参考）。只在带 alpha 的位图里画，避免不带 alpha 时变黑
+                    CGContextClearRect(cx, r);
+                    CGContextSetFillColorWithColor(cx, [c colorWithAlphaComponent:gKBLight ? 0.78 : 0.70].CGColor); CGContextFillRect(cx, r);
                 } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
                 CGContextRestoreGState(cx);
                 KKFD(@"ourfill");

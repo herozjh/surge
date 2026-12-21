@@ -203,6 +203,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"ColorPreset": @0,            // 2.9.79：配色方案 0 自定义 1~8 内置（覆盖下面的自定义颜色）
             @"ToolColorIcons": @NO,        // 2.9.79：工具栏 / 底栏图标彩色
             @"Theme": @0,                  // 0 默认（iOS 26 风格无图）101~114 图片主题 200 自定义背景图；旧版纯色主题 1~10 一律当 0
+            @"KeyTranslucent": @YES,       // 2.10.29 默认主题半透明按键（实验）
             @"FuncKeyColor": @0,           // 功能键颜色 0 与字母键相同（iOS 26） 1 灰色（旧样式）
             @"Style26Blur": @YES,          // iOS 26 风格：键盘底用毛玻璃（降低透明度 / 安全模式时自动不透明）
             @"BgOpacity": @100,            // 背景图不透明度（%）
