@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.39"
+#define KKVERSION @"2.10.40"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2133,6 +2133,26 @@ __attribute__((unused)) static void KKGapFillStart(void) {
             f.frame = CGRectMake(b.origin.x, b.origin.y, b.size.width, b.size.height + 40);
         }
     });
+}
+// 2.10.40：切到第三方键盘时，我们自己的圆角 / 色条 / 背景当场就撤了，但系统还要 3–4 帧才把旧键盘换成讯飞，
+// 这几帧旧键盘两边露出黑块。切换瞬间给整块键盘拍张快照盖在上面（冻住旧画面），键盘一换（frame 变）或 0.2 秒后直接撤掉。
+static UIView *gSwitchFreeze; static int gSwitchFreezeGen;
+static void KKSwitchFreezeEnd(void) { UIView *f = gSwitchFreeze; gSwitchFreeze = nil; [f removeFromSuperview]; }
+static void KKSwitchFreezeStart(void) {
+    KKSwitchFreezeEnd();
+    UIView *host = nil;
+    for (UIView *b in gBackdrops.allObjects) {
+        if (!b.window) continue;
+        UIView *h = b.superview; while (h && ![NSStringFromClass(h.class) isEqualToString:@"UIInputSetHostView"]) h = h.superview;
+        if (h.window) { host = h; break; }
+    }
+    if (!host) { UIView *h = gAV.superview; while (h && ![NSStringFromClass(h.class) isEqualToString:@"UIInputSetHostView"]) h = h.superview; host = h; }
+    UIWindow *w = host.window; if (!w) return;
+    UIView *snap = [host snapshotViewAfterScreenUpdates:NO]; if (!snap) return;
+    snap.frame = [host convertRect:host.bounds toView:w]; snap.userInteractionEnabled = NO; snap.tag = 0x6B6E;
+    [w addSubview:snap]; gSwitchFreeze = snap;
+    int g = ++gSwitchFreezeGen;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (g == gSwitchFreezeGen) KKSwitchFreezeEnd(); });
 }
 static void KKRestoreSystemViews(void) {
     gHostFill.hidden = YES;
@@ -5327,6 +5347,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         }];
         [nc addObserverForName:UIKeyboardWillChangeFrameNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             gKBFrame = [n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+            if (gSwitchFreeze && KKExtKBNow()) { int g = gSwitchFreezeGen; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.03 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (g == gSwitchFreezeGen) KKSwitchFreezeEnd(); }); }   // 2.10.40：讯飞到位就撤快照
             // 2.9.86：第三方键盘被保持高度撑高的那一刻就重排（不等轮询）
             if (KKExtKBNow() && gExtExtra > 0.5 && gExtHoldH > 0 && gKBFrame.size.height > gExtHoldH + 1.5) {
                 gExtExtra = 0; gExtHoldH = 0; KKTL(@"撑高即重排");
@@ -5339,6 +5360,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         [nc addObserverForName:UITextInputCurrentInputModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
             // 切换输入法（系统键盘 <-> 讯飞等第三方键盘）：马上重新判断，面板 / 候选栏底色跟着去掉或恢复
             gExtKBAt = 0; gExtKB = KKExtKBNow();
+            if (gExtKB && KKOn() && !gSB) KKSwitchFreezeStart(); else KKSwitchFreezeEnd();   // 2.10.40
             KKExtCoverEnd(NO);   // 2.10.33 盖条；2.10.38 停用：它在键盘窗口里、位置压着 App 的 Done 栏，切换时把栏盖成一块浅灰（闪）；候选栏已给 0，不再需要
             {   // 2.10.39：切到第三方那一瞬间，旧候选栏（系统默认 我 你 不 好…）还在原位画一下，压在 Done 栏上闪 → 直接把它透明掉；切回系统键盘恢复
                 static __weak UIView *hidAV;
