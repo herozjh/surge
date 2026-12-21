@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.55"
+#define KKVERSION @"2.10.56"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3225,6 +3225,27 @@ static UIColor *KKRandIconColor(int which) {
     }
     return cols[pick[which & 1]];
 }
+// 2.10.56：系统地球 / 右下角按钮的图标比工具栏、底栏自己的图标大（IMG_3526）：按同字号的 globe 线条图标高度等比缩小，
+// 图标中心保持不动（块和复查都按图标中心对齐）
+static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
+    if (!v || CGRectIsNull(gr) || gr.size.height < 4 || target <= 0) return;
+    CGFloat sc = MIN(1, MAX(0.4, target / gr.size.height));
+    if (sc > 0.98) return;
+    CGRect vf = [v convertRect:v.bounds toView:dock];
+    CGFloat dx = CGRectGetMidX(gr) - CGRectGetMidX(vf), dy = CGRectGetMidY(gr) - CGRectGetMidY(vf);
+    v.transform = CGAffineTransformMake(sc, 0, 0, sc, dx * (1 - sc), dy * (1 - sc));
+}
+static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRect gR, CGRect mR) {
+    static CGFloat tH = -1; static NSInteger gen = -1;
+    if (gen != gPrefsGen || tH <= 0) {
+        gen = gPrefsGen;
+        UIImage *ref = KKOutlineSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular) ?: KKSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular);
+        tH = ref ? ref.size.height : 0;
+    }
+    if (tH <= 0) return;
+    KKScaleOneSys(globe, dock, gR, tH);
+    KKScaleOneSys(mic, dock, mR, tH);
+}
 static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIView *mic, NSInteger per) {
     CGFloat W = dock.bounds.size.width;
     BOOL gOn = globe && !globe.hidden, mOn = mic && !mic.hidden;
@@ -3311,6 +3332,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     box.scrollEnabled = pages > 1;
     box.pagingEnabled = YES;
     [dock bringSubviewToFront:box];
+    KKScaleSysDockGlyphs(dock, globe, mic, gOn ? gR : CGRectNull, mOn ? mR : CGRectNull);
 }
 
 %group Dock
