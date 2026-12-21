@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.53"
+#define KKVERSION @"2.10.54"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3935,6 +3935,13 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         BOOL space = cls == 2;
         // 自定义配色里，中文键盘的空格按功能键配色；iOS 26 默认色里空格永远同字母键
         BOOL func = cls == 1 || (space && KKIsFuncKey(@"space", key, kp));
+        // 2.10.54：用户要英文键盘的空格和最下排的「.」也跟 123 一样按功能键配色
+        if (space) func = YES;
+        else if (!func && ([kid isEqualToString:@"."] || [kid isEqualToString:@","])) {
+            CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
+            CGRect pf = [kp respondsToSelector:@selector(frame)] ? kp.frame : CGRectZero;
+            if (!CGRectIsEmpty(kf) && !CGRectIsEmpty(pf) && CGRectGetMaxY(kf) > CGRectGetMaxY(pf) - kf.size.height * 0.8) func = YES;   // 最下排（和空格同排）
+        }
         BOOL ret = [kid isEqualToString:@"return"];
         BOOL blue = ret && !gPicTheme && gStyle26 && KKTraitsBlue(t, light);   // 2.10.18：画面主题回车也走字母键同款（用户要）   // 2.10.16：画面主题所有回车（换行/前往）都用主色
         UIKBGradient *g = nil; NSString *fg = nil; BOOL pic = NO; NSString *tag = @"";
