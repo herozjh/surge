@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.46"
+#define KKVERSION @"2.10.47"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2033,7 +2033,7 @@ __attribute__((unused)) static void KKExtCoverStart(void) {
 static NSMutableString *gSwDiag; static CFAbsoluteTime gSwDiagAt;
 static UIColor *KKGoodHC(BOOL dark);
 static CFAbsoluteTime gSettleUntil;
-static BOOL gKBWasHidden;
+static BOOL gKBWasHidden = YES;
 static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
     // 2.10.43：改成弹键盘诊断：以键盘宿主（UIInputSetHostView）动画中的实际顶边为准，记左边 0–14pt、顶上 50 / 下 90pt 的各层视图
     @try {
@@ -2114,7 +2114,7 @@ static void KKPopSeam(void) {
     } @catch (NSException *e) {}
 }
 static void KKSwDiagStart(void) {
-    static CFAbsoluteTime lastSw; if (gSB || gModeSwitchAt <= 0 || gModeSwitchAt == lastSw) return; lastSw = gModeSwitchAt;   // 2.10.43：每次换过输入法后的第一次弹键盘才记（粘贴时再弹不会覆盖）
+    static CFAbsoluteTime lastSw = -1; if (gSB || gModeSwitchAt == lastSw) return; lastSw = gModeSwitchAt;   // 2.10.47：启动后第一次弹出也记（含讯飞）   // 2.10.43：每次换过输入法后的第一次弹键盘才记（粘贴时再弹不会覆盖）
     gSwDiag = [NSMutableString stringWithFormat:@"KeyKit %@ 弹键盘诊断 %@ %@\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, [NSDate date]];
     CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
     for (int i = 0; i <= 13; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.04 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKSwDiagSample(i, t0); });
@@ -5413,7 +5413,7 @@ static void KKKeyboardDidShow(NSString *bid) {
                 for (UIView *v in gBackdrops.allObjects) if (v.window) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             });
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.65 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [gPopSeam removeFromSuperview]; });
-            if (!KKExtKBNow() && KKOn() && gKBWasHidden) KKSwDiagStart();   // 2.10.43 弹键盘诊断（换过输入法后的第一次从收起状态弹出）
+            if (KKOn() && gKBWasHidden) KKSwDiagStart();   // 2.10.43 弹键盘诊断（换过输入法后的第一次从收起状态弹出）
             gKBWasHidden = NO;
             KKSettle(0.8);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色（2.9.70：0.45→0.8，Reynard 完成栏晚到）
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
