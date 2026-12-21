@@ -82,25 +82,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>iOS 26 风格（默认开）：按 iOS 26 真机键盘——全宽、顶部 32pt 大圆角、浅灰毛玻璃底，所有按键（含功能键、空格）白色、圆角 8.5pt，回车可用时为蓝色，无按键阴影。功能键颜色：可改回旧的灰色功能键。毛玻璃底：键盘底透出后面的内容（开了降低透明度时自动不透明）。主题：14 款图片主题或自定义背景图，按键变成玻璃质感；背景图不透明度 / 模糊对图片主题都有效。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
+			<string>iOS 26 风格（所有主题）：按 iOS 26 真机键盘——全宽、顶部 32pt 大圆角、浅灰毛玻璃底，所有按键（含功能键、空格）白色、圆角 8.5pt，回车可用时为蓝色，无按键阴影。功能键颜色：可改回旧的灰色功能键。毛玻璃底：键盘底透出后面的内容（开了降低透明度时自动不透明）。主题：14 款图片主题或自定义背景图，按键变成玻璃质感；背景图不透明度 / 模糊对图片主题都有效。修改后立即生效；个别 App 没刷新，收起键盘再打开即可。</string>
 			<key>label</key>
 			<string>外观</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>Style26</string>
-			<key>kkColor</key>
-			<string>007AFF</string>
-			<key>kkSymbol</key>
-			<string>keyboard.fill</string>
-			<key>label</key>
-			<string>iOS 26 风格</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -129,22 +113,6 @@
 				<integer>0</integer>
 				<integer>1</integer>
 			</array>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.hark.keykit</string>
-			<key>key</key>
-			<string>Style26Blur</string>
-			<key>kkColor</key>
-			<string>32ADE6</string>
-			<key>kkSymbol</key>
-			<string>drop.fill</string>
-			<key>label</key>
-			<string>毛玻璃底</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -216,7 +184,7 @@
 			<key>cell</key>
 			<string>PSSliderCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<integer>12</integer>
 			<key>defaults</key>
 			<string>com.hark.keykit</string>
 			<key>key</key>

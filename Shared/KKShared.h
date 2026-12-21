@@ -206,7 +206,7 @@ static inline NSDictionary *KKDefaults(void) {
             @"FuncKeyColor": @0,           // 功能键颜色 0 与字母键相同（iOS 26） 1 灰色（旧样式）
             @"Style26Blur": @YES,          // iOS 26 风格：键盘底用毛玻璃（降低透明度 / 安全模式时自动不透明）
             @"BgOpacity": @100,            // 背景图不透明度（%）
-            @"BgBlur": @0,                 // 背景图模糊（pt）
+            @"BgBlur": @12,                // 背景图模糊（pt）
             @"BgStamp": @0,                // 自定义背景图更新时间（换图后让键盘重画）
             @"ShadowMode": @0,
             @"ShadowH": @0.5,

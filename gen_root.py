@@ -56,7 +56,7 @@ lst('FuncKeyColor','功能键颜色',['与字母键相同（iOS 26）','灰色']
 sw('GlassMenu','玻璃菜单',True,'text.bubble','32ADE6')
 nav('主题','openThemes','photo.on.rectangle.angled','FF375F')
 sld('BgOpacity','背景图不透明度',30,100,100,'circle.lefthalf.filled','FF375F')
-sld('BgBlur','背景图模糊',0,30,0,'aqi.medium','FF375F')
+sld('BgBlur','背景图模糊',0,30,12,'aqi.medium','FF375F')
 nav('键盘配色','openColors','paintpalette.fill','FF9500')
 g('备份','三个模块与外观设置打包成一个文件。导入前会自动备份当前配置。')
 btn('导出全部配置','exportConfig','square.and.arrow.up','3478F6')

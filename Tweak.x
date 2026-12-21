@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.27"
+#define KKVERSION @"2.10.28"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3642,7 +3642,7 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
         if (crop) {
             // 微糊：缩到约 1/3 再画回去（线性插值）
             UIImage *src = [UIImage imageWithCGImage:crop];
-            CGSize sm = CGSizeMake(MAX(4, round(r.size.width / 3)), MAX(4, round(r.size.height / 3)));
+            CGSize sm = CGSizeMake(MAX(3, round(r.size.width / 10)), MAX(3, round(r.size.height / 10)));   // 2.10.28：磨砂果冻，键下更糊
             UIGraphicsImageRendererFormat *fm = [UIGraphicsImageRendererFormat preferredFormat]; fm.scale = 1; fm.opaque = YES;
             UIImage *small = nil;
             @try { small = [[[UIGraphicsImageRenderer alloc] initWithSize:sm format:fm] imageWithActions:^(UIGraphicsImageRendererContext *c) {
@@ -3660,46 +3660,35 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
     } else if (fallback) { CGContextSetFillColorWithColor(cx, fallback.CGColor); CGContextFillRect(cx, r); }
     UIColor *ac = KKPicAccent();
     if (ac) { CGContextSetFillColorWithColor(cx, [(gPicDark ? ac : KKMix(ac, UIColor.whiteColor, 0.6)) colorWithAlphaComponent:0.25].CGColor); CGContextFillRect(cx, r); }
-    CGContextSetFillColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.10 : 0.30].CGColor); CGContextFillRect(cx, r);
+    CGContextSetFillColorWithColor(cx, [UIColor colorWithWhite:1 alpha:gPicDark ? 0.22 : 0.62].CGColor); CGContextFillRect(cx, r);   // 2.10.28：奶白磨砂（IMG_3486 参考）
     // 键的可见形状（2.10.24：r 可能比键大，按裁剪区外框）
     CGRect cb = CGRectIntersection(r, CGContextGetClipBoundingBox(cx));
     if (!CGRectIsNull(cb) && cb.size.width > 4 && cb.size.height > 4) r = cb;
     CGFloat rad = 8.5;
-    // 内发光：边缘向内 6 圈渐淡；上半再加一层，上亮下弱
-    CGFloat g0 = gPicDark ? 0.16 : 0.22;
-    for (int pass = 0; pass < 2; pass++) {
-        CGContextSaveGState(cx);
-        if (pass == 1) CGContextClipToRect(cx, CGRectMake(r.origin.x, r.origin.y, r.size.width, r.size.height * 0.5));
-        for (int i = 0; i < 6; i++) {
-            CGFloat in = 1 + i * 1.1;
-            if (r.size.width < 2 * in + 4 || r.size.height < 2 * in + 4) break;
-            CGPathRef rp = CGPathCreateWithRoundedRect(CGRectInset(r, in, in), MAX(1, rad - in), MAX(1, rad - in), NULL);
-            CGContextAddPath(cx, rp);
-            CGContextSetStrokeColorWithColor(cx, [UIColor colorWithWhite:1 alpha:(pass ? 0.6 : 1) * g0 * (1 - i / 6.0)].CGColor);
-            CGContextSetLineWidth(cx, 1.2);
-            CGContextStrokePath(cx);
-            CGPathRelease(rp);
-        }
-        CGContextRestoreGState(cx);
+    // 2.10.28 磨砂果冻（IMG_3486）：边缘 10pt 柔和白色羽化（无硬边线）+ 上部柔光
+    CGFloat g0 = gPicDark ? 0.28 : 0.40;
+    for (int i = 0; i < 10; i++) {
+        CGFloat in = 0.5 + i;
+        if (r.size.width < 2 * in + 4 || r.size.height < 2 * in + 4) break;
+        CGPathRef rp = CGPathCreateWithRoundedRect(CGRectInset(r, in, in), MAX(1, rad - in), MAX(1, rad - in), NULL);
+        CGContextAddPath(cx, rp);
+        CGContextSetStrokeColorWithColor(cx, [UIColor colorWithWhite:1 alpha:g0 * (1 - i / 10.0)].CGColor);
+        CGContextSetLineWidth(cx, 1.0);
+        CGContextStrokePath(cx);
+        CGPathRelease(rp);
     }
-    // 镜面边 1.5pt：上沿亮白，往下渐弱
-    CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(r, 0.75, 0.75), rad - 0.75, rad - 0.75, NULL);
-    CGContextSaveGState(cx);
-    CGContextAddPath(cx, path);
-    CGContextSetLineWidth(cx, 1.5);
-    CGContextReplacePathWithStrokedPath(cx);
-    CGContextClip(cx);
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGFloat e0 = gPicDark ? 0.75 : 0.95, e1 = gPicDark ? 0.22 : 0.40;
-    CGFloat comps[8] = {1, 1, 1, e0, 1, 1, 1, e1}; CGFloat locs[2] = {0, 1};
-    CGGradientRef eg = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
+    CGFloat h0 = gPicDark ? 0.14 : 0.30;
+    CGFloat comps[8] = {1, 1, 1, h0, 1, 1, 1, 0}; CGFloat locs[2] = {0, 1};
+    CGGradientRef hg = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
     CGColorSpaceRelease(cs);
-    if (eg) {
-        CGContextDrawLinearGradient(cx, eg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMaxY(r)), 0);
-        CGGradientRelease(eg);
+    if (hg) {
+        CGContextSaveGState(cx);
+        CGContextClipToRect(cx, r);
+        CGContextDrawLinearGradient(cx, hg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r) + r.size.height * 0.45), 0);
+        CGContextRestoreGState(cx);
+        CGGradientRelease(hg);
     }
-    CGContextRestoreGState(cx);
-    CGPathRelease(path);
 }
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
