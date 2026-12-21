@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.26"
+#define KKVERSION @"2.10.27"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1013,19 +1013,38 @@ static void KKPresentMenu(void) {
     UIView *shadow = [[UIView alloc] initWithFrame:fr];
     shadow.userInteractionEnabled = NO;
     shadow.layer.shadowColor = UIColor.blackColor.CGColor;
-    shadow.layer.shadowOpacity = dark ? 0.45 : 0.14;
+    shadow.layer.shadowOpacity = glass ? 0 : (dark ? 0.45 : 0.14);   // 2.10.27：玻璃菜单不要阴影（IMG_3482 胶囊上方一块深色，推断是这层阴影）
     shadow.layer.shadowRadius = 18; shadow.layer.shadowOffset = CGSizeMake(0, 8);
     shadow.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:shadow.bounds cornerRadius:H / 2].CGPath;
     [mv addSubview:shadow];
 
     UIView *panel, *content;
     if (glass) {
-        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemMaterialDark : UIBlurEffectStyleSystemMaterialLight]];
+        UIVisualEffectView *ev = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemUltraThinMaterialDark : UIBlurEffectStyleSystemUltraThinMaterialLight]];   // 2.10.27：超薄，透出后面
         panel = ev; content = ev.contentView;
         UIView *tint = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
-        tint.backgroundColor = dark ? [UIColor colorWithWhite:0.22 alpha:0.35] : [UIColor colorWithWhite:0.96 alpha:0.45];
+        tint.backgroundColor = dark ? [UIColor colorWithWhite:0.22 alpha:0.12] : [UIColor colorWithWhite:1 alpha:0.12];
         tint.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [content addSubview:tint];
+        // 2.10.27 Liquid Glass：上半顶部高光 + 内发光 + 上亮下弱的镜面边（同画面主题玻璃键）
+        CAGradientLayer *hl = [CAGradientLayer layer];
+        hl.frame = CGRectMake(0, 0, W, H);
+        hl.colors = @[(id)[UIColor colorWithWhite:1 alpha:dark ? 0.16 : 0.35].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+        hl.endPoint = CGPointMake(0.5, 0.55);
+        [content.layer addSublayer:hl];
+        UIBezierPath *rp = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, W, H) cornerRadius:H / 2];
+        for (int i = 0; i < 2; i++) {
+            CAGradientLayer *eg = [CAGradientLayer layer];
+            eg.frame = CGRectMake(0, 0, W, H);
+            CGFloat a0 = i ? (dark ? 0.75 : 0.95) : (dark ? 0.18 : 0.30), a1 = i ? (dark ? 0.22 : 0.40) : 0.05;
+            eg.colors = @[(id)[UIColor colorWithWhite:1 alpha:a0].CGColor, (id)[UIColor colorWithWhite:1 alpha:a1].CGColor];
+            CAShapeLayer *m = [CAShapeLayer layer];
+            m.frame = eg.bounds; m.path = rp.CGPath; m.fillColor = UIColor.clearColor.CGColor; m.strokeColor = UIColor.blackColor.CGColor;
+            m.lineWidth = i ? 3 : 14;   // 边 1.5pt（一半在外被裁）/ 内发光约 7pt
+            if (!i) { m.shadowColor = UIColor.blackColor.CGColor; m.shadowOpacity = 1; m.shadowRadius = 4; m.shadowOffset = CGSizeZero; m.strokeColor = [UIColor colorWithWhite:0 alpha:0.6].CGColor; }
+            eg.mask = m;
+            [content.layer addSublayer:eg];
+        }
     } else {
         panel = [UIView new];
         panel.backgroundColor = dark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithWhite:0.98 alpha:1];
@@ -1035,7 +1054,7 @@ static void KKPresentMenu(void) {
     panel.layer.cornerRadius = H / 2;
     panel.layer.cornerCurve = kCACornerCurveContinuous;
     panel.clipsToBounds = YES;
-    panel.layer.borderWidth = 0.5;
+    panel.layer.borderWidth = glass ? 0 : 0.5;
     panel.layer.borderColor = (dark ? [UIColor colorWithWhite:1 alpha:0.10] : [UIColor colorWithWhite:1 alpha:0.7]).CGColor;
 
     UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, W, H)];
