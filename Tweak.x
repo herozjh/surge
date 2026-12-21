@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.34"
+#define KKVERSION @"2.10.35"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2037,12 +2037,17 @@ static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
         CGRect band = CGRectMake(0, top - 70, 14, 160);
         NSMutableArray *wins = [NSMutableArray array];
         for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) if ([sc isKindOfClass:UIWindowScene.class]) [wins addObjectsFromArray:((UIWindowScene *)sc).windows];
+        // 2.10.35：键盘窗口（UIRemoteKeyboardWindow）不在场景窗口列表里，单独加
+        @try { NSArray *all = ((NSArray *(*)(id, SEL, BOOL, BOOL))objc_msgSend)(UIWindow.class, NSSelectorFromString(@"allWindowsIncludingInternalWindows:onlyVisibleWindows:"), YES, NO); for (UIWindow *x in all) if (![wins containsObject:x]) [wins addObject:x]; } @catch (NSException *e) {}
+        for (UIView *b in gBackdrops.allObjects) if (b.window && ![wins containsObject:b.window]) [wins addObject:b.window];
+        if (gAV.window && ![wins containsObject:gAV.window]) [wins addObject:gAV.window];
+        if (gExtCover.window && ![wins containsObject:gExtCover.window]) [wins addObject:gExtCover.window];
         for (UIWindow *w in wins) {
             if (w.hidden) continue;
             __block NSUInteger n = 0;
             __block void (^walk)(UIView *, int);
             void (^impl)(UIView *, int) = ^(UIView *v, int dep) {
-                if (v.hidden || v.alpha < 0.01 || n > 40 || dep > 30) return;
+                if (v.hidden || v.alpha < 0.01 || n > 90 || dep > 40) return;
                 CALayer *pl = v.layer.presentationLayer ?: v.layer;
                 CGRect r = [(w.layer.presentationLayer ?: w.layer) convertRect:pl.bounds fromLayer:pl];
                 if (v != w && CGRectIntersectsRect(r, band)) {
