@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.44"
+#define KKVERSION @"2.10.45"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -5125,7 +5125,12 @@ static void KKLayoutBackdrop(UIView *bdv) {
         UIView *fill = objc_getAssociatedObject(host, kFill);
         // 2.10.44：宿主自己在动画（整块从下面滑上来，诊断见 Reynard：宿主 0,800→476 带动画）时也铺：垫色跟着宿主一起走，不会先冒一块；
         // 不铺的话工具栏那一行（候选栏背景是隐藏的）在动画期间是透明的，透出 Reynard 网页后面那块纯黑 → 圆角两边和上面一片黑
-        BOOL hostAnim = host.layer.animationKeys.count > 0 || (host.layer.presentationLayer && fabs(((CALayer *)host.layer.presentationLayer).position.y - host.layer.position.y) > 0.5);
+        BOOL hostAnim = NO;   // 2.10.45：宿主或它的任一祖先（容器 / 窗口，首次弹出时可能是整个窗口在滑）在动画
+        for (UIView *a = host; a && !hostAnim; a = a.superview) {
+            if (a.layer.animationKeys.count > 0) hostAnim = YES;
+            else if (a.layer.presentationLayer && fabs(((CALayer *)a.layer.presentationLayer).position.y - a.layer.position.y) > 0.5) hostAnim = YES;
+            if ([a isKindOfClass:UIWindow.class]) break;
+        }
         BOOL want = hc && (!(gKBAnimating && round) || hostAnim) && !KKExtKBNow();
         if (want) {
             if (!fill) { fill = [UIView new]; fill.userInteractionEnabled = NO; objc_setAssociatedObject(host, kFill, fill, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
@@ -5374,7 +5379,12 @@ static void KKKeyboardDidShow(NSString *bid) {
             gKBAnimating = YES;
             if (!gDiagTLDone && CFAbsoluteTimeGetCurrent() - gSwitchAt > 1.0) { gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; }
             KKTL(@"WillShow");
-            dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; } });   // 2.10.44：动画提交后再排一次（这时宿主已带动画，垫色才会铺上）
+            // 2.10.44：动画提交后再排一次（这时宿主已带动画，垫色才会铺上）
+            // 2.10.45：首次弹出时背景视图可能在 WillShow 之后才建好、动画也晚一点挂上，前 0.2 秒多排几次
+            for (double dt2 = 0; dt2 <= 0.2; dt2 += 0.025) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dt2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (KKExtKBNow()) return;
+                for (UIView *v in gBackdrops.allObjects) if (v.window) { [v setNeedsLayout]; [v layoutIfNeeded]; }
+            });
             if (!KKExtKBNow() && KKOn() && gKBWasHidden) KKSwDiagStart();   // 2.10.43 弹键盘诊断（换过输入法后的第一次从收起状态弹出）
             gKBWasHidden = NO;
             KKSettle(0.8);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色（2.9.70：0.45→0.8，Reynard 完成栏晚到）
