@@ -170,32 +170,24 @@
 			<key>validTitles</key>
 			<array>
 				<string>关闭</string>
-				<string>彩虹</string>
-				<string>马卡龙</string>
-				<string>三排三色</string>
-				<string>渐变</string>
-				<string>元音高亮</string>
-				<string>复古打字机</string>
 				<string>逐个自定义</string>
 				<string>动漫小镇（图片）</string>
 				<string>动漫人物（图片）</string>
 				<string>猫咪（图片）</string>
 				<string>水果（图片）</string>
+				<string>雪花（图片）</string>
+				<string>冬日小物（图片）</string>
 			</array>
 			<key>validValues</key>
 			<array>
 				<integer>0</integer>
-				<integer>1</integer>
-				<integer>2</integer>
-				<integer>3</integer>
-				<integer>4</integer>
-				<integer>5</integer>
-				<integer>6</integer>
 				<integer>7</integer>
 				<integer>8</integer>
 				<integer>9</integer>
 				<integer>10</integer>
 				<integer>11</integer>
+				<integer>12</integer>
+				<integer>13</integer>
 			</array>
 		</dict>
 		<dict>

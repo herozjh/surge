@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.95"
+#define KKVERSION @"2.10.96"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -235,6 +235,7 @@ static void KKLoadPrefs(void) {
         m[@"AccentL"] = AC[cp - 1][0]; m[@"AccentD"] = AC[cp - 1][1];
         put(@"KbBgD", c[4]); put(@"CharBgD", c[5]); put(@"CharFgD", c[6]); put(@"FuncBgD", c[5]); put(@"FuncFgD", c[6]);
     }
+    { NSInteger ls = [m[@"LetterScheme"] integerValue]; if (ls >= 1 && ls <= 6) m[@"LetterScheme"] = @0; }   // 2.10.96：原来的 6 套纯色多彩方案已删，旧存值按关闭
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
     for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"KeyTranslucent", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
@@ -4208,13 +4209,17 @@ static UIKBGradient *KKImageGradient(UIImage *img, UIColor *avg, NSString *tag) 
 // 2.10.95：内置图片多彩方案。8 = 动漫小镇（整图按键在键盘里的位置切）；9 动漫人物 / 10 猫咪 / 11 水果（每键一张贴纸：
 // 淡色底 + 小图放右下，不挡字）。全键盘、九宫格都按键的位置取，功能键也有。素材在 jbroot /Library/KeyKit/schemes
 static NSString *KKSchemeSet(NSInteger sc) {
-    switch (sc) { case 9: return @"animechar"; case 10: return @"cat"; case 11: return @"fruit"; default: return nil; }
+    switch (sc) { case 9: return @"animechar"; case 10: return @"cat"; case 11: return @"fruit"; case 13: return @"winter"; default: return nil; }
 }
-static UIImage *KKSchemeFull(NSInteger sc) {
-    if (sc != 8) return nil;
-    static UIImage *img; static dispatch_once_t o;
-    dispatch_once(&o, ^{ img = [UIImage imageWithContentsOfFile:jbroot(@"/Library/KeyKit/schemes/anime.jpg")]; });
-    return img;
+static UIImage *KKSchemeFull(NSInteger sc) {   // 2.10.96：12 = 雪花
+    NSString *f = sc == 8 ? @"anime" : sc == 12 ? @"snowflake" : nil;
+    if (!f) return nil;
+    static NSMutableDictionary *cache; static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; });
+    @synchronized (cache) {
+        UIImage *img = cache[f];
+        if (!img) { img = [UIImage imageWithContentsOfFile:jbroot([NSString stringWithFormat:@"/Library/KeyKit/schemes/%@.jpg", f])]; if (img) cache[f] = img; }
+        return img;
+    }
 }
 static NSArray *KKSchemeTiles(NSString *set) {   // @[ @[UIImage 图标, UIColor 底色], ... ]
     static NSMutableDictionary *cache; static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; });
@@ -4235,7 +4240,7 @@ static NSArray *KKSchemeTiles(NSString *set) {   // @[ @[UIImage 图标, UIColor
     }
 }
 static UIImage *KKSchemeKeyImage(NSInteger sc, NSString *kid, UIKBTree *key, UIKBTree *kp, BOOL light, UIColor **avgOut, NSString **tagOut) {
-    if (sc < 8 || sc > 11 || gPicTheme) return nil;
+    if (sc < 8 || sc > 13 || gPicTheme) return nil;
     CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
     CGRect pf = [kp respondsToSelector:@selector(frame)] ? kp.frame : CGRectZero;
     if (kf.size.width < 4 || kf.size.height < 4 || pf.size.width < 20 || pf.size.height < 20) return nil;
@@ -5369,8 +5374,38 @@ static BOOL KKInSwitcherMenu(UIView *v) {
     }
     return NO;
 }
+// 2.10.96 一次性诊断：九宫格左侧标点滚动列表是什么视图（要给它铺图）。开着图片多彩方案（≥8）时，
+// 键盘窗口里找到「窄而高」的滚动视图就把类名链和格子类名放进剪贴板，每次 App 启动只做一次
+static void KKDiagLeftList(UIView *anyInKB) {
+    static BOOL done; if (done) return;
+    if ([KKP(@"LetterScheme") integerValue] < 8) return;
+    UIWindow *w = anyInKB.window; if (!w) return;
+    CGFloat W = w.bounds.size.width;
+    NSMutableString *o = [NSMutableString stringWithString:@"KeyKit诊断 左侧列表\n"];
+    NSMutableArray *q = [NSMutableArray arrayWithObject:w]; BOOL found = NO;
+    while (q.count) {
+        UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        if ([v isKindOfClass:UIScrollView.class] && v.bounds.size.height > 90) {
+            CGRect f = [v convertRect:v.bounds toView:w];
+            if (f.size.width < W * 0.3) {
+                found = YES;
+                NSMutableString *chain = [NSMutableString string];
+                UIView *p = v; for (int i = 0; i < 6 && p; i++, p = p.superview) [chain appendFormat:@"%@%@", i ? @" < " : @"", NSStringFromClass(p.class)];
+                [o appendFormat:@"%@ %@\n", chain, NSStringFromCGRect(f)];
+                NSMutableSet *cells = [NSMutableSet set];
+                for (UIView *c in v.subviews) { [cells addObject:NSStringFromClass(c.class)]; for (UIView *c2 in c.subviews) [cells addObject:[@"  " stringByAppendingString:NSStringFromClass(c2.class)]]; }
+                [o appendFormat:@"  子视图: %@\n", [cells.allObjects componentsJoinedByString:@", "]];
+            }
+        }
+        [q addObjectsFromArray:v.subviews];
+    }
+    if (!found) return;
+    done = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{ UIPasteboard.generalPasteboard.string = o; });
+}
 static void KKLayoutBackdrop(UIView *bdv) {
     UIView *panel = objc_getAssociatedObject(bdv, kKKPanelKey);
+    if (bdv.window) { UIView *bv = bdv; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ @try { KKDiagLeftList(bv); } @catch (NSException *e) {} }); }
     if (KKInSwitcherMenu(bdv)) {
         if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         for (UIView *v in bdv.subviews) if (v.alpha != 1) v.alpha = 1;
