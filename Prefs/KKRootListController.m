@@ -956,11 +956,18 @@ static UIImage *KKThumb(UIImage *src) {
     self.title = @"逐个按键颜色";
     _keys = [NSMutableArray array];
     _kb = [UIView new];
-    for (NSString *row in @[@"1234567890", @"QWERTYUIOP", @"ASDFGHJKL", @"ZXCVBNM"])
-        for (NSUInteger i = 0; i < row.length; i++) {
+    // 2.10.75：功能键也能单独设色/配图（键名 = 设置里 Let<键名>）
+    NSArray *ids = @[@"1",@"2",@"3",@"4",@"5",@"6",@"7",@"8",@"9",@"0",
+                     @"Q",@"W",@"E",@"R",@"T",@"Y",@"U",@"I",@"O",@"P",
+                     @"A",@"S",@"D",@"F",@"G",@"H",@"J",@"K",@"L",
+                     @"shift",@"Z",@"X",@"C",@"V",@"B",@"N",@"M",@"delete",
+                     @"more",@"globe",@"dictation",@"space",@"return"];
+    NSDictionary *titles = @{@"shift": @"⇧", @"delete": @"⌫", @"more": @"123", @"globe": @"🌐", @"dictation": @"🎤", @"space": @"空格", @"return": @"换行"};
+    for (NSString *kid in ids) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-            [b setTitle:[row substringWithRange:NSMakeRange(i, 1)] forState:UIControlStateNormal];
-            b.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightRegular];
+            b.accessibilityIdentifier = kid;
+            [b setTitle:titles[kid] ?: kid forState:UIControlStateNormal];
+            b.titleLabel.font = [UIFont systemFontOfSize:(titles[kid] && kid.length > 4 && ![kid isEqualToString:@"shift"] && ![kid isEqualToString:@"delete"] ? 15 : 20) weight:UIFontWeightRegular];
             b.layer.cornerRadius = 6;
             b.clipsToBounds = NO;
             b.layer.shadowColor = UIColor.blackColor.CGColor; b.layer.shadowOpacity = 0.25;
@@ -978,14 +985,29 @@ static UIImage *KKThumb(UIImage *src) {
     CGFloat W = t.bounds.size.width; if (W < 100) W = UIScreen.mainScreen.bounds.size.width;
     CGFloat pad = 16, inset = 4, gap = 6, rowGap = 11;
     CGFloat kw = (W - 2 * pad - 2 * inset - 9 * gap) / 10, kh = kw * 1.36;
-    CGFloat H = 4 * kh + 3 * rowGap + 2 * 8;
+    CGFloat H = 5 * kh + 4 * rowGap + 2 * 8;
     _kb.frame = CGRectMake(pad, 12, W - 2 * pad, H);
-    NSArray *rows = @[@10, @10, @9, @7]; NSUInteger k = 0;
-    for (NSUInteger r = 0; r < 4; r++) {
+    CGFloat BW = _kb.bounds.size.width;
+    NSArray *rows = @[@10, @10, @9]; NSUInteger k = 0;
+    for (NSUInteger r = 0; r < 3; r++) {
         NSUInteger n = [rows[r] unsignedIntegerValue];
-        CGFloat rw = n * kw + (n - 1) * gap, x = (_kb.bounds.size.width - rw) / 2;
+        CGFloat rw = n * kw + (n - 1) * gap, x = (BW - rw) / 2;
         for (NSUInteger i = 0; i < n; i++, k++) _keys[k].frame = CGRectMake(x + i * (kw + gap), 8 + r * (kh + rowGap), kw, kh);
     }
+    if (_keys.count < 43) return;
+    // 第 4 排：⇧ + ZXCVBNM + ⌫（像系统键盘，两侧功能键 1.4 宽）
+    CGFloat y3 = 8 + 3 * (kh + rowGap), fw = kw * 1.4, lx = inset;
+    CGFloat rw7 = 7 * kw + 6 * gap, x7 = (BW - rw7) / 2;
+    _keys[k++].frame = CGRectMake(lx, y3, fw, kh);
+    for (NSUInteger i = 0; i < 7; i++, k++) _keys[k].frame = CGRectMake(x7 + i * (kw + gap), y3, kw, kh);
+    _keys[k++].frame = CGRectMake(BW - inset - fw, y3, fw, kh);
+    // 第 5 排：123 🌐 🎤 空格 换行
+    CGFloat y4 = 8 + 4 * (kh + rowGap), sw = kw * 1.2, rtw = kw * 2.0;
+    CGFloat x = inset;
+    for (NSUInteger i = 0; i < 3; i++, k++) { _keys[k].frame = CGRectMake(x, y4, sw, kh); x += sw + gap; }
+    CGFloat spw = BW - inset - rtw - gap - x;
+    _keys[k++].frame = CGRectMake(x, y4, spw, kh);
+    _keys[k++].frame = CGRectMake(BW - inset - rtw, y4, rtw, kh);
     UIView *h = t.tableHeaderView;
     if (!h || h.bounds.size.width != W || h.bounds.size.height != H + 24) {
         h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H + 24)];
@@ -996,7 +1018,7 @@ static UIImage *KKThumb(UIImage *src) {
 - (void)kkColorChanged {
     // 2.10.65：在键盘图上设了字母色，就自动把「字母键配色」切到逐个自定义、打开自定义配色（否则设了不生效）
     BOOL any = NO;
-    for (UIButton *b in _keys) { NSString *ch = [b titleForState:UIControlStateNormal];
+    for (UIButton *b in _keys) { NSString *ch = b.accessibilityIdentifier;
         if (KKGet([@"Let" stringByAppendingString:ch]) || [KKGet([@"LetImg" stringByAppendingString:ch]) longLongValue] > 0) { any = YES; break; } }
     if (any && _kb.window) {
         if ([KKGet(@"LetterScheme") integerValue] != 7) KKSet(@"LetterScheme", @7);
@@ -1006,7 +1028,7 @@ static UIImage *KKThumb(UIImage *src) {
     _kb.backgroundColor = dark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.82 green:0.83 blue:0.86 alpha:1];
     UIColor *def = KKHex(KKGet(dark ? @"CharBgD" : @"CharBgL")) ?: (dark ? [UIColor colorWithWhite:0.42 alpha:1] : UIColor.whiteColor);
     for (UIButton *b in _keys) {
-        NSString *ch = [b titleForState:UIControlStateNormal];
+        NSString *ch = b.accessibilityIdentifier;
         UIColor *c = KKHex(KKGet([@"Let" stringByAppendingString:ch]));
         UIColor *bg = c ?: def;
         b.backgroundColor = bg;
@@ -1031,9 +1053,10 @@ static UIImage *KKThumb(UIImage *src) {
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)p { [super traitCollectionDidChange:p]; [self kkColorChanged]; }
 - (void)kkTapKey:(UIButton *)b {
-    NSString *ch = [b titleForState:UIControlStateNormal];
-    BOOL digit = [ch characterAtIndex:0] >= '0' && [ch characterAtIndex:0] <= '9';
-    NSString *name = [NSString stringWithFormat:@"%@ %@", digit ? @"数字" : @"字母", ch];
+    NSString *ch = b.accessibilityIdentifier;
+    BOOL digit = ch.length == 1 && [ch characterAtIndex:0] >= '0' && [ch characterAtIndex:0] <= '9';
+    NSDictionary *fn = @{@"shift": @"Shift 键", @"delete": @"删除键", @"more": @"123 键", @"globe": @"地球键", @"dictation": @"听写键", @"space": @"空格键", @"return": @"换行/发送键"};
+    NSString *name = fn[ch] ?: [NSString stringWithFormat:@"%@ %@", digit ? @"数字" : @"字母", ch];
     BOOL hasImg = [KKGet([@"LetImg" stringByAppendingString:ch]) longLongValue] > 0;
     UIAlertController *a = [UIAlertController alertControllerWithTitle:name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) ws = self;

@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.74"
+#define KKVERSION @"2.10.75"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -144,12 +144,20 @@ static int gKBLight = -1;      // 键盘渲染看到的浅/深色外观（1 浅 
 static BOOL gPicCustomDark;    // 自定义背景图算出来的深浅
 static NSObject *gPicLock;
 static unsigned long long KKHash64(NSString *str);
+static NSArray<NSString *> *KKSingleKeyNames(void);
+static NSString *KKSingleKeyName(NSString *kid) {   // 按键 id → 设置里的键名（字母大写）；不支持的键返回 nil
+    if (!kid.length) return nil;
+    if ([kid isEqualToString:@"emoji"]) kid = @"globe";
+    NSString *K = kid.length == 1 ? kid.uppercaseString : kid;
+    return [KKSingleKeyNames() containsObject:K] ? K : nil;
+}
 // 2.10.74：逐个自定义的单键：26 字母 + 数字 0-9（设置键名 Let<键> / 图片 LetImg<键>）
 static NSArray<NSString *> *KKSingleKeyNames(void) {
     static NSArray *a; static dispatch_once_t o;
     dispatch_once(&o, ^{ NSMutableArray *m = [NSMutableArray array];
         for (char ch = 'A'; ch <= 'Z'; ch++) [m addObject:[NSString stringWithFormat:@"%c", ch]];
         for (char ch = '0'; ch <= '9'; ch++) [m addObject:[NSString stringWithFormat:@"%c", ch]];
+        [m addObjectsFromArray:@[@"shift", @"delete", @"more", @"globe", @"dictation", @"space", @"return"]];   // 2.10.75 功能键
         a = m; });
     return a;
 }
@@ -4091,6 +4099,14 @@ static UIColor *KKLetterColor(NSString *kid, BOOL light, UIColor **fgOut) {
 // 2.10.71：用户要白色的功能键（shift/删除/123/空格/句点/回车）也跟字母一起上色：按它们在键盘上的大致位置取同一套颜色。逐个自定义不管功能键
 static UIColor *KKFuncSchemeColor(NSString *kid, BOOL light, UIColor **fgOut) {
     NSInteger sc = [KKP(@"LetterScheme") integerValue];
+    if (sc == 7) {   // 2.10.75：逐个自定义里功能键单独设的颜色
+        NSString *K = KKSingleKeyName(kid); if (!K || K.length == 1) return nil;
+        UIColor *c = KKHexColor(KKS([@"Let" stringByAppendingString:K])); if (!c) return nil;
+        if (!light) c = KKMix(c, UIColor.blackColor, 0.48);
+        CGFloat r = 0, g = 0, b = 0, a = 1; [c getRed:&r green:&g blue:&b alpha:&a];
+        if (fgOut) *fgOut = (0.299 * r + 0.587 * g + 0.114 * b > 0.6) ? KKRGB(0x1C1C1E) : UIColor.whiteColor;
+        return c;
+    }
     if (sc <= 0 || sc >= 7 || !kid) return nil;
     static NSDictionary *pos;
     if (!pos) pos = @{@"shift": @[@0, @2], @"delete": @[@9, @2], @"more": @[@0, @2], @"globe": @[@1, @2], @"emoji": @[@1, @2],
@@ -4102,6 +4118,7 @@ static UIColor *KKFuncSchemeColor(NSString *kid, BOOL light, UIColor **fgOut) {
 // 2.10.73：九宫格等非 26 键（IMG_3551 只有删除/空格/发送上了色）：按键在键盘里的位置取色，所有键一起上色
 static UIColor *KKPosSchemeColor(NSString *kid, UIKBTree *key, UIKBTree *kp, BOOL light, UIColor **fgOut) {
     NSInteger sc = [KKP(@"LetterScheme") integerValue];
+    if (sc == 7) return KKFuncSchemeColor(kid, light, fgOut);   // 2.10.75
     if (sc <= 0 || sc >= 7 || sc == 5) return nil;
     CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
     CGRect pf = [kp respondsToSelector:@selector(frame)] ? kp.frame : CGRectZero;
@@ -4135,10 +4152,8 @@ static UIColor *KKSchemeColorAt(NSInteger sc, NSString *kid, CGFloat x, CGFloat 
 // 2.10.74：单键配图（逐个自定义时，字母 / 数字键用用户选的图片当底）。图片在 jbroot /Library/KeyKit/keyimg-<键>.jpg，设置页写、App 读
 static const void *kKKImgKey = &kKKImgKey;
 static UIImage *KKSingleKeyImage(NSString *kid, UIColor **avgOut, NSString **tagOut) {
-    if ([KKP(@"LetterScheme") integerValue] != 7 || kid.length != 1) return nil;
-    NSString *K = kid.uppercaseString;
-    unichar ch = [K characterAtIndex:0];
-    if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))) return nil;
+    if ([KKP(@"LetterScheme") integerValue] != 7) return nil;
+    NSString *K = KKSingleKeyName(kid); if (!K) return nil;
     id st = KKP([@"LetImg" stringByAppendingString:K]);
     if (![st respondsToSelector:@selector(longLongValue)] || [st longLongValue] <= 0) return nil;
     NSString *ck = [NSString stringWithFormat:@"%@|%lld", K, [st longLongValue]];
@@ -4234,7 +4249,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             if (!blue) {   // 2.10.58 字母键配色；2.10.71 功能键；2.10.73 九宫格等按位置
                 UIColor *lf = nil, *lc = nil;
                 UIColor *iavg = nil; NSString *itag = nil;
-                UIImage *kimg = (!func && !space) ? KKSingleKeyImage(kid, &iavg, &itag) : nil;
+                UIImage *kimg = KKSingleKeyImage(space ? @"space" : kid, &iavg, &itag);   // 2.10.75 功能键也可配图
                 UIKBGradient *ig = kimg ? KKImageGradient(kimg, iavg, itag) : nil;
                 if (ig) {   // 2.10.74：单键配图
                     CGFloat r0 = 0, g0 = 0, b0 = 0, a0 = 1; [iavg getRed:&r0 green:&g0 blue:&b0 alpha:&a0];
@@ -4267,6 +4282,16 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                 useFunc = YES;
             }
             UIKBGradient *ag = ac ? KKKeyGradient(ac) : nil;
+            if (!gPicTheme) {   // 2.10.75：逐个自定义里回车配了图
+                UIColor *iavg = nil; NSString *itag = nil;
+                UIImage *kimg = KKSingleKeyImage(@"return", &iavg, &itag);
+                UIKBGradient *ig = kimg ? KKImageGradient(kimg, iavg, itag) : nil;
+                if (ig) {
+                    ag = ig; ac = iavg;
+                    CGFloat r0 = 0, g0 = 0, b0 = 0, a0 = 1; [iavg getRed:&r0 green:&g0 blue:&b0 alpha:&a0];
+                    schemeFg = (0.299 * r0 + 0.587 * g0 + 0.114 * b0 > 0.6) ? KKRGB(0x1C1C1E) : UIColor.whiteColor;
+                }
+            }
             if (ag) {
                 if (gPicTheme) objc_setAssociatedObject(ag, kKKGrad2Key, @[KKMix(ac, UIColor.whiteColor, 0.15), KKMix(ac, UIColor.blackColor, 0.15)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 KKColorTraitsOne(t, ag);
@@ -4278,7 +4303,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                     if (ff) fg = KKRGBAString(ff);
                     else if (0.299 * r + 0.587 * g2 + 0.114 * b > 0.6) fg = @"rgba(20,20,22,1.000000)";
                 }
-                tag = [tag stringByAppendingFormat:@"acc%@", KKRGBAString(ac)];
+                tag = [tag stringByAppendingFormat:@"acc%@%@", KKRGBAString(ac), objc_getAssociatedObject(ag, kKKImgKey) ? @"img" : @""];
             }
         }
         if (fg) {
