@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.67"
+#define KKVERSION @"2.10.68"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3268,7 +3268,7 @@ __attribute__((unused)) static CGFloat KKInkHeight(UIImage *im) {
     [cache setObject:@(ink) forKey:im];
     return ink;
 }
-static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
+__attribute__((unused)) static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
     if (!v || CGRectIsNull(gr) || gr.size.height < 4 || target <= 0) return;
     // 2.10.61：地球/听写缩得太小（IMG_3529）：① 量到的是已经缩过的框，再按它算会越缩越小；
     // ② 图标视图框比图片本身大。改成：按图片本身的高度（没有就用去掉当前缩放的框高）算，缩放不叠加
@@ -3292,28 +3292,55 @@ static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
 // 2.10.67：缩放系统地球三版都对不准（IMG_3542/3547/3548，地球 44 对复制 56）。改成藏掉系统地球图标，
 // 在原位置盖一个我们自己画的地球（同一套线条图标，字号 1.25 倍 ≈ 复制/粘贴的高度），点按仍由系统按钮处理
 static const void *kKKGlobeOv = &kKKGlobeOv;
-static void KKGlobeOverlay(UIView *dock, UIView *globe, CGRect gR) {
+static const void *kKKMicOv = &kKKMicOv;
+static const void *kKKOvSrc = &kKKOvSrc;
+// 2.10.68：右下角系统按钮同样处理（用户：右下角那个呢）。sym 为空时用系统按钮自己的图：符号图按 1.25 倍字号重配，位图按高度放大
+static void KKSysOverlay(UIView *dock, UIView *sv, CGRect gR, const void *slot, NSString *sym) {
     if (!dock) return;
-    UIImageView *ov = objc_getAssociatedObject(dock, kKKGlobeOv);
+    UIImageView *ov = objc_getAssociatedObject(dock, slot);
     UIView *gv = nil;
-    if (globe) gv = [globe isKindOfClass:UIButton.class] ? (UIView *)((UIButton *)globe).imageView : KKGlyphView(globe);
-    BOOL show = globe && !globe.hidden && gv && !CGRectIsNull(gR) && gR.size.height > 2;
+    if (sv) gv = [sv isKindOfClass:UIButton.class] ? (UIView *)((UIButton *)sv).imageView : KKGlyphView(sv);
+    BOOL show = sv && !sv.hidden && gv && !CGRectIsNull(gR) && gR.size.height > 2;
     if (!show) { ov.hidden = YES; if (gv) gv.alpha = 1; return; }
+    UIImage *im = nil; CGSize sz = CGSizeZero;
+    CGFloat pt = KKToolGlyph() * 1.25;
+    if (sym.length) {
+        im = KKOutlineSymbol(sym, pt, UIImageSymbolWeightRegular) ?: KKSymbol(sym, pt, UIImageSymbolWeightRegular);
+        sz = im.size;
+    } else {
+        UIImage *src = nil;
+        if ([sv isKindOfClass:UIButton.class]) src = ((UIButton *)sv).imageView.image ?: [(UIButton *)sv imageForState:UIControlStateNormal];
+        if (!src && [gv isKindOfClass:UIImageView.class]) src = ((UIImageView *)gv).image;
+        UIImage *last = objc_getAssociatedObject(dock, kKKOvSrc);
+        if (!src && ov.image) src = last;   // 系统图被我们藏着时仍用上次的
+        if (!src) { ov.hidden = YES; gv.alpha = 1; return; }
+        objc_setAssociatedObject(dock, kKKOvSrc, src, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (src.isSymbolImage) {
+            im = [src imageByApplyingSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:pt weight:UIImageSymbolWeightRegular]] ?: src;
+            sz = im.size;
+        } else {
+            im = src;
+            CGFloat h = gR.size.height * 1.33;   // 位图：比原来高 1/3（IMG_3548：右下 42 对复制 56）
+            sz = CGSizeMake(src.size.height > 0 ? h * src.size.width / src.size.height : h, h);
+        }
+    }
+    if (!im) { ov.hidden = YES; gv.alpha = 1; return; }
     if (!ov) {
-        ov = [UIImageView new]; ov.userInteractionEnabled = NO; ov.contentMode = UIViewContentModeCenter;
-        objc_setAssociatedObject(dock, kKKGlobeOv, ov, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ov = [UIImageView new]; ov.userInteractionEnabled = NO; ov.contentMode = UIViewContentModeScaleAspectFit;
+        objc_setAssociatedObject(dock, slot, ov, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (ov.superview != dock) [dock addSubview:ov];
     [dock bringSubviewToFront:ov];
-    UIImage *im = KKOutlineSymbol(@"globe", KKToolGlyph() * 1.25, UIImageSymbolWeightRegular) ?: KKSymbol(@"globe", KKToolGlyph() * 1.25, UIImageSymbolWeightRegular);
-    if (ov.image.size.height != im.size.height) ov.image = [im imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    UIColor *tc = globe.tintColor ?: UIColor.labelColor;
+    if (ov.image != im) ov.image = [im imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    UIColor *tc = sv.tintColor ?: UIColor.labelColor;
     if (![ov.tintColor isEqual:tc]) ov.tintColor = tc;
-    ov.bounds = CGRectMake(0, 0, im.size.width, im.size.height);
+    ov.bounds = CGRectMake(0, 0, sz.width, sz.height);
     ov.center = CGPointMake(CGRectGetMidX(gR), CGRectGetMidY(gR));
     ov.hidden = NO;
     gv.alpha = 0;
 }
+static void KKGlobeOverlay(UIView *dock, UIView *globe, CGRect gR) { KKSysOverlay(dock, globe, gR, kKKGlobeOv, @"globe"); }
+static void KKMicOverlay(UIView *dock, UIView *mic, CGRect mR) { KKSysOverlay(dock, mic, mR, kKKMicOv, nil); }
 static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRect gR, CGRect mR) {
     static CGFloat tH = -1; static NSInteger gen = -1;
     if (gen != gPrefsGen || tH <= 0) {
@@ -3326,7 +3353,8 @@ static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRec
     if (tH <= 0) return;
     if (globe) globe.transform = CGAffineTransformIdentity;
     KKGlobeOverlay(dock, globe, gR);
-    KKScaleOneSys(mic, dock, mR, tH);
+    if (mic) mic.transform = CGAffineTransformIdentity;
+    KKMicOverlay(dock, mic, mR);
 }
 static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIView *mic, NSInteger per) {
     CGFloat W = dock.bounds.size.width;
@@ -3495,7 +3523,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     }
     if (!on) {
         // 关掉底栏：系统按钮恢复原样
-        if (box) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.tintColor = nil; mic.tintColor = nil; KKGlobeOverlay(self, globe, CGRectNull); globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
+        if (box) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.tintColor = nil; mic.tintColor = nil; KKGlobeOverlay(self, globe, CGRectNull); KKMicOverlay(self, mic, CGRectNull); globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
         return;
     }
     // 底栏模式：0 都隐藏 1 仅地球 2 仅听写 3 都保留
@@ -3576,7 +3604,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         });
         return;
     }
-    KKGlobeOverlay(self, globe, CGRectNull);
+    KKGlobeOverlay(self, globe, CGRectNull); KKMicOverlay(self, mic, CGRectNull);
     box.globeBG.hidden = YES; box.micBG.hidden = YES;
     CGFloat left = 12, right = W - 12;
     CGFloat cy = 22;
