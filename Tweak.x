@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.69"
+#define KKVERSION @"2.10.70"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4060,7 +4060,7 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
 }
 // 2.10.58：字母键配色（英文 / 全键盘拼音的 26 个字母键分别上色）。返回 nil = 不改；*fgOut 给字色
 static UIColor *KKLetterColor(NSString *kid, BOOL light, UIColor **fgOut) {
-    NSInteger sc = [KKS(@"LetterScheme") integerValue];
+    NSInteger sc = [KKP(@"LetterScheme") integerValue];   // 2.10.70：存的是数字，KKS 只认字符串 → 一直读成 0，字母配色从没生效
     if (sc <= 0 || kid.length != 1) return nil;
     unichar ch = [kid characterAtIndex:0];
     if (ch < 'a' || ch > 'z') return nil;
@@ -4404,7 +4404,7 @@ static int KKCtxKind(CGContextRef c) {
     return 0;
 }
 static BOOL KKFmtForceWanted(void) {
-    return KKLookActive() && (gPicTheme || KKB(@"ColorsEnabled") || [KKS(@"LetterScheme") integerValue] > 0);   // 2.10.67：字母键配色也要 RGB 位图，否则彩色字母被画成灰（几乎白）
+    return KKLookActive() && (gPicTheme || KKB(@"ColorsEnabled") || [KKP(@"LetterScheme") integerValue] > 0);   // 2.10.67：字母键配色也要 RGB 位图，否则彩色字母被画成灰（几乎白）
 }
 static long long KKRGBFormat(void) {
     if (gRGBFmt != -2) return gRGBFmt;
