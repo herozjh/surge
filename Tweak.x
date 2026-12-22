@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.88"
+#define KKVERSION @"2.10.89"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -238,7 +238,7 @@ static void KKLoadPrefs(void) {
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
     for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"KeyTranslucent", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
-                          @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD", @"LetterScheme", @"GlassKeys"])
+                          @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD", @"LetterScheme", @"GlassKeys", @"VariantColor"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     for (NSString *ch in KKSingleKeyNames()) [sig appendFormat:@"%@;%@;%@;", m[[@"Let" stringByAppendingString:ch]] ?: @"", m[[@"LetImg" stringByAppendingString:ch]] ?: @"", m[[@"LetFg" stringByAppendingString:ch]] ?: @""];   // 2.10.58 逐个字母颜色；2.10.74 数字键 + 单键图片
     // 2.10.15：带上版本号（换绘制方式后系统磁盘键盘缓存里还是旧灰图，2.10.14 诊断：我们已自己填色但画面不变），
@@ -4186,10 +4186,55 @@ static UIKBGradient *KKImageGradient(UIImage *img, UIColor *avg, NSString *tag) 
         return g;
     }
 }
+// 2.10.89：长按变体气泡跟按键颜色（多彩按键 / 单键色 / 单键图片平均色）。只改气泡本体的底色，
+// variantTraits / highlightedVariantTraits（每个候选格、选中蓝）照旧不碰（2.9.3 碰过闪退）。
+// 2.9.3 的闪退是无名渐变被拷贝后丢颜色；现在 UIKBColorGradient 有保留颜色的 copyWithZone:（KKColorGradientCopy）
+static UIKBGradient *KKPopupGradient(UIColor *c) {
+    static NSCache *cache; static dispatch_once_t once; dispatch_once(&once, ^{ cache = [NSCache new]; });
+    UIColor *oc = KKOpaque(c); NSString *k = KKRGBAString(oc);
+    UIKBGradient *g = [cache objectForKey:k];
+    if (g) return g;
+    Class cgClass = objc_getClass("UIKBColorGradient");
+    if (!gColorCopyAdded || !cgClass || ![cgClass respondsToSelector:@selector(gradientWithUIColor:)]) return nil;   // 没补上拷贝就不改，免得重演 2.9.3
+    @try { g = [cgClass gradientWithUIColor:oc]; } @catch (NSException *e) { g = nil; }
+    if (![g isKindOfClass:cgClass]) return nil;
+    [cache setObject:g forKey:k];   // 不打 kKKFaceKey：气泡形状不是圆角矩形，不画玻璃边
+    return g;
+}
+static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key) {
+    if (!KKB(@"VariantColor") || gPicTheme || KKExtKB() || !gTraitLock) return;
+    @synchronized (gTraitLock) {
+    @try {
+        BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
+        NSString *kid = KKKeyID(key);
+        if (![kid isKindOfClass:NSString.class] || !kid.length) return;
+        UIColor *fgc = nil, *c = nil;
+        UIColor *avg = nil; NSString *itag = nil;
+        if (KKSingleKeyImage(kid, &avg, &itag) && avg) c = avg;
+        if (!c) c = KKLetterColor(kid.lowercaseString, light, &fgc);
+        if (!c) return;
+        CGFloat r = 0, g = 0, b = 0, a = 1; [KKOpaque(c) getRed:&r green:&g blue:&b alpha:&a];
+        CGFloat lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        // 候选格里的字是系统色（浅色键盘黑字、深色键盘白字），不改字色 → 底色往能看清的方向调
+        if (light && lum < 0.62) c = KKMix(c, UIColor.whiteColor, 0.55);
+        if (!light && lum > 0.42) c = KKMix(c, UIColor.blackColor, 0.5);
+        UIKBGradient *pg = KKPopupGradient(c);
+        if (!pg) return;
+        t.backgroundGradient = pg;
+        if ([t respondsToSelector:@selector(setLayeredBackgroundGradient:)]) t.layeredBackgroundGradient = pg;
+        if ([t respondsToSelector:@selector(setHashString:)]) {
+            NSString *hs = t.hashString ?: @"";
+            NSRange rr = [hs rangeOfString:@"|kk"];
+            if (rr.location != NSNotFound) hs = [hs substringToIndex:rr.location];
+            t.hashString = [NSString stringWithFormat:@"%@|kk%016llx", hs, KKHash64([NSString stringWithFormat:@"pop%@%@", KKRGBAString(c), gLookSig])];
+        }
+    } @catch (NSException *e) {}
+    }
+}
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
     if (![t isKindOfClass:%c(UIKBRenderTraits)]) return;
-    if (KKIsVariantTraits(t)) return;   // 长按变体弹窗：原样返回
+    if (KKIsVariantTraits(t)) { KKColorVariantPopup(f, t, key); return; }   // 长按变体弹窗：2.10.89 起只改气泡底色
     if (!gTraitLock) return;
     @synchronized (gTraitLock) {
     @try {
