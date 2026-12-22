@@ -177,6 +177,10 @@
 				<string>元音高亮</string>
 				<string>复古打字机</string>
 				<string>逐个自定义</string>
+				<string>动漫小镇（图片）</string>
+				<string>动漫人物（图片）</string>
+				<string>猫咪（图片）</string>
+				<string>水果（图片）</string>
 			</array>
 			<key>validValues</key>
 			<array>
@@ -188,6 +192,10 @@
 				<integer>5</integer>
 				<integer>6</integer>
 				<integer>7</integer>
+				<integer>8</integer>
+				<integer>9</integer>
+				<integer>10</integer>
+				<integer>11</integer>
 			</array>
 		</dict>
 		<dict>
