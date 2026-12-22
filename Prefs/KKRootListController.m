@@ -548,9 +548,11 @@ static UIImage *KKThumb(UIImage *src) {
 @property (strong) UIColor *savedTint;
 - (NSString *)plistName;
 - (NSDictionary *)meta;
+- (void)kkColorChanged;
 @end
 
 @implementation KKPage
+- (void)kkColorChanged {}
 - (NSString *)plistName { return @"Root"; }
 - (NSDictionary *)meta { return @{}; }
 - (NSArray *)specifiers {
@@ -768,7 +770,7 @@ static UIImage *KKThumb(UIImage *src) {
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"跟随系统" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
         KKSet(key, nil);
-        [[self table] reloadData];
+        [[self table] reloadData]; [self kkColorChanged];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     a.popoverPresentationController.sourceView = self.view;
@@ -776,12 +778,12 @@ static UIImage *KKThumb(UIImage *src) {
     [self presentViewController:a animated:YES completion:nil];
 }
 - (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc {
-    if (self.pickingColorKey) { KKSet(self.pickingColorKey, KKHexString(vc.selectedColor)); [[self table] reloadData]; }
+    if (self.pickingColorKey) { KKSet(self.pickingColorKey, KKHexString(vc.selectedColor)); [[self table] reloadData]; [self kkColorChanged]; }
 }
 - (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc {
     if (self.pickingColorKey) KKSet(self.pickingColorKey, KKHexString(vc.selectedColor));
     self.pickingColorKey = nil;
-    [[self table] reloadData];
+    [[self table] reloadData]; [self kkColorChanged];
 }
 
 #pragma mark 备份
@@ -943,9 +945,74 @@ static UIImage *KKThumb(UIImage *src) {
 
 @interface KKLettersPage : KKPage
 @end
-@implementation KKLettersPage
+@implementation KKLettersPage {
+    NSMutableArray<UIButton *> *_keys;
+    UIView *_kb;
+}
 - (NSString *)plistName { return @"Letters"; }
-- (void)viewDidLoad { [super viewDidLoad]; self.title = @"逐个字母颜色"; }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"逐个字母颜色";
+    _keys = [NSMutableArray array];
+    _kb = [UIView new];
+    for (NSString *row in @[@"QWERTYUIOP", @"ASDFGHJKL", @"ZXCVBNM"])
+        for (NSUInteger i = 0; i < row.length; i++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            [b setTitle:[row substringWithRange:NSMakeRange(i, 1)] forState:UIControlStateNormal];
+            b.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightRegular];
+            b.layer.cornerRadius = 6;
+            b.layer.shadowColor = UIColor.blackColor.CGColor; b.layer.shadowOpacity = 0.25;
+            b.layer.shadowOffset = CGSizeMake(0, 1); b.layer.shadowRadius = 0;
+            [b addTarget:self action:@selector(kkTapKey:) forControlEvents:UIControlEventTouchUpInside];
+            [_keys addObject:b]; [_kb addSubview:b];
+        }
+    _kb.layer.cornerRadius = 12;
+    [self kkLayoutKeyboard];
+    [self kkColorChanged];
+}
+- (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; [self kkLayoutKeyboard]; }
+- (void)kkLayoutKeyboard {
+    UITableView *t = [self table];
+    CGFloat W = t.bounds.size.width; if (W < 100) W = UIScreen.mainScreen.bounds.size.width;
+    CGFloat pad = 16, inset = 4, gap = 6, rowGap = 11;
+    CGFloat kw = (W - 2 * pad - 2 * inset - 9 * gap) / 10, kh = kw * 1.36;
+    CGFloat H = 3 * kh + 2 * rowGap + 2 * 8;
+    _kb.frame = CGRectMake(pad, 12, W - 2 * pad, H);
+    NSArray *rows = @[@10, @9, @7]; NSUInteger k = 0;
+    for (NSUInteger r = 0; r < 3; r++) {
+        NSUInteger n = [rows[r] unsignedIntegerValue];
+        CGFloat rw = n * kw + (n - 1) * gap, x = (_kb.bounds.size.width - rw) / 2;
+        for (NSUInteger i = 0; i < n; i++, k++) _keys[k].frame = CGRectMake(x + i * (kw + gap), 8 + r * (kh + rowGap), kw, kh);
+    }
+    UIView *h = t.tableHeaderView;
+    if (!h || h.bounds.size.width != W || h.bounds.size.height != H + 24) {
+        h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, H + 24)];
+        [h addSubview:_kb];
+        t.tableHeaderView = h;
+    }
+}
+- (void)kkColorChanged {
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    _kb.backgroundColor = dark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.82 green:0.83 blue:0.86 alpha:1];
+    UIColor *def = KKHex(KKGet(dark ? @"CharBgD" : @"CharBgL")) ?: (dark ? [UIColor colorWithWhite:0.42 alpha:1] : UIColor.whiteColor);
+    for (UIButton *b in _keys) {
+        NSString *ch = [b titleForState:UIControlStateNormal];
+        UIColor *c = KKHex(KKGet([@"Let" stringByAppendingString:ch]));
+        UIColor *bg = c ?: def;
+        b.backgroundColor = bg;
+        CGFloat r = 1, g = 1, bl = 1, a = 1; [bg getRed:&r green:&g blue:&bl alpha:&a];
+        BOOL light = (0.299 * r + 0.587 * g + 0.114 * bl) > 0.6 || a < 0.4;
+        [b setTitleColor:(light ? (dark && !c ? UIColor.whiteColor : UIColor.blackColor) : UIColor.whiteColor) forState:UIControlStateNormal];
+        b.layer.borderWidth = c ? 0 : 0;
+    }
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)p { [super traitCollectionDidChange:p]; [self kkColorChanged]; }
+- (void)kkTapKey:(UIButton *)b {
+    NSString *ch = [b titleForState:UIControlStateNormal];
+    PSSpecifier *sp = [PSSpecifier preferenceSpecifierNamed:[NSString stringWithFormat:@"字母 %@", ch] target:self set:nil get:nil detail:nil cell:PSButtonCell edit:nil];
+    [sp setProperty:[@"Let" stringByAppendingString:ch] forKey:@"kkColorKey"];
+    [self pickColor:sp];
+}
 @end
 
 @interface KKKeyboardOptsPage : KKPage

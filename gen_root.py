@@ -174,10 +174,7 @@ color('底色（浅色）','KbBgL'); color('底色（深色）','KbBgD')
 backup('键盘配色这一页的设置')
 save('Colors','键盘配色')
 
-# ---------------- 逐个字母颜色（键盘配色子页） ----------------
+# ---------------- 逐个字母颜色（键盘配色子页；键盘图由 KKLettersPage 画在表头） ----------------
 page()
-for name,row in (('第一排','QWERTYUIOP'),('第二排','ASDFGHJKL'),('第三排','ZXCVBNM')):
-    g(name)
-    for ch in row: color(ch,'Let'+ch)
-g(None,'字母键配色选“逐个自定义”时生效，没设的字母用字符键底色。')
+g(None,'点字母设置它的颜色。字母键配色选“逐个自定义”时生效，没设的字母用字符键底色。')
 save('Letters','逐个字母颜色')
