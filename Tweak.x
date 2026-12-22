@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.82"
+#define KKVERSION @"2.10.83"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2411,6 +2411,21 @@ static BOOL gLastComposing, gLastExpanded;
 static BOOL gSharedShrinkBroken;   // 共用模式压低候选栏高度失败（打字时没恢复）：本进程不再压
 static CGFloat gSharedOrigH;       // 系统给候选栏的原高度
 // 和候选栏共用：没在打字时工具栏盖住候选栏那块，一打字就让给拼音和候选词
+// 2.10.83：工具栏建在讯飞下时图标是默认色，切回系统键盘不会重上色（IMG_3567 工具栏黑、底栏彩色）：排版时按当前状态补上
+static void KKRetintToolbar(UIView *root) {
+    if (!root) return;
+    BOOL col = KKB(@"ToolColorIcons") && !KKExtKB();
+    NSMutableArray *q = [NSMutableArray arrayWithObject:root];
+    while (q.count) {
+        UIView *v = q.lastObject; [q removeLastObject];
+        if ([v isKindOfClass:KKButton.class] && v.backgroundColor) {
+            KKButton *b = (KKButton *)v;
+            UIColor *t = col ? KKActionTint(b.actionID) : KKPillColors()[1];
+            if (t && ![b.tintColor isEqual:t]) { b.tintColor = t; [b setTitleColor:t forState:UIControlStateNormal]; }
+        }
+        [q addObjectsFromArray:v.subviews];
+    }
+}
 static void KKLayoutShared(UIView *av) {
     KKToolbar *tb = objc_getAssociatedObject(av, kKKEmbedKey);
     id bd = [av respondsToSelector:@selector(backdropView)] ? [av valueForKey:@"backdropView"] : nil;
@@ -2436,6 +2451,7 @@ static void KKLayoutShared(UIView *av) {
     }
     if (tb.superview != av) [av addSubview:tb];
     tb.hidden = NO;
+    KKRetintToolbar(tb);
     // 2.10.26：按钮在候选栏这块里上下居中（IMG_3481 上空约 32pt、下空约 9pt）：上空 = 按钮到面板顶，下空 = 按钮到下面那排键（键间空隙）
     CGFloat ty = H - th;
     if ([KKP(@"ToolbarStyle") integerValue] == 0 && gKeyVisH >= 28 && gKeyGapY >= 0 && fabs(th - gKeyCellH) < 0.5) {

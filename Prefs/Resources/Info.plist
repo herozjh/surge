@@ -4,7 +4,7 @@
 	CFBundleIdentifier = "com.hark.keykit.prefs";
 	CFBundleInfoDictionaryVersion = "6.0";
 	CFBundlePackageType = "BNDL";
-	CFBundleShortVersionString = "2.10.82";
+	CFBundleShortVersionString = "2.10.83";
 	CFBundleSignature = "????";
 	CFBundleVersion = "2.9.0";
 	NSPrincipalClass = "KKRootListController";
