@@ -715,6 +715,7 @@ static UIImage *KKThumb(UIImage *src) {
 - (void)openTranslate { [self pushPage:NSClassFromString(@"KKTranslatePage")]; }
 - (void)openLayout { [self pushPage:NSClassFromString(@"KKLayoutPage")]; }
 - (void)openKeyboardOpts { [self pushPage:NSClassFromString(@"KKKeyboardOptsPage")]; }
+- (void)openLetters { [self pushPage:NSClassFromString(@"KKLettersPage")]; }
 - (void)order:(NSString *)key long:(NSString *)lk title:(NSString *)t { KKOrderController *o = [KKOrderController new]; o.key = key; o.longKey = lk; [self push:o title:t]; }
 - (void)editToolbar { [self order:@"ToolbarItems" long:nil title:@"动作设置"]; }
 - (void)editDock { [self order:@"DockItems" long:@"DockLong" title:@"快捷方式"]; }
@@ -938,6 +939,13 @@ static UIImage *KKThumb(UIImage *src) {
 @implementation KKLayoutPage
 - (NSString *)plistName { return @"Layout"; }
 - (void)viewDidLoad { [super viewDidLoad]; self.title = @"布局设置"; }
+@end
+
+@interface KKLettersPage : KKPage
+@end
+@implementation KKLettersPage
+- (NSString *)plistName { return @"Letters"; }
+- (void)viewDidLoad { [super viewDidLoad]; self.title = @"逐个字母颜色"; }
 @end
 
 @interface KKKeyboardOptsPage : KKPage
