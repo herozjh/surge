@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.60"
+#define KKVERSION @"2.10.61"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3235,8 +3235,20 @@ static UIColor *KKRandIconColor(int which) {
 // 图标中心保持不动（块和复查都按图标中心对齐）
 static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
     if (!v || CGRectIsNull(gr) || gr.size.height < 4 || target <= 0) return;
-    CGFloat sc = MIN(1, MAX(0.4, target / gr.size.height));
-    if (sc > 0.98) return;
+    // 2.10.61：地球/听写缩得太小（IMG_3529）：① 量到的是已经缩过的框，再按它算会越缩越小；
+    // ② 图标视图框比图片本身大。改成：按图片本身的高度（没有就用去掉当前缩放的框高）算，缩放不叠加
+    CGFloat cur = sqrt(v.transform.a * v.transform.a + v.transform.c * v.transform.c);
+    if (cur < 0.05) cur = 1;
+    CGFloat h = gr.size.height / cur;
+    if ([v isKindOfClass:UIButton.class]) {
+        UIImage *im = ((UIButton *)v).imageView.image ?: [(UIButton *)v imageForState:UIControlStateNormal];
+        if (im && im.size.height > 4) h = MIN(h, im.size.height);
+    }
+    CGFloat sc = MIN(1, MAX(0.6, target / h));
+    if (sc > 0.98) { v.transform = CGAffineTransformIdentity; return; }
+    if (fabs(sc - cur) < 0.01) return;
+    gr = CGRectMake(CGRectGetMidX(gr) - gr.size.width / cur / 2, CGRectGetMidY(gr) - h / 2, gr.size.width / cur, h);
+    v.transform = CGAffineTransformIdentity;
     CGRect vf = [v convertRect:v.bounds toView:dock];
     CGFloat dx = CGRectGetMidX(gr) - CGRectGetMidX(vf), dy = CGRectGetMidY(gr) - CGRectGetMidY(vf);
     v.transform = CGAffineTransformMake(sc, 0, 0, sc, dx * (1 - sc), dy * (1 - sc));
