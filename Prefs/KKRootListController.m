@@ -944,7 +944,71 @@ static UIImage *KKThumb(UIImage *src) {
 - (void)viewDidLoad { [super viewDidLoad]; self.title = @"布局设置"; }
 @end
 
+// 2.10.80：单键图片裁剪：图片可拖动、双指缩放，中间的框是按键比例，框里的部分就是这个键的图
+@interface KKCropVC : UIViewController <UIScrollViewDelegate>
+@property (nonatomic, strong) UIImage *image;
+@property (nonatomic) CGFloat ratio;
+@property (nonatomic, copy) void (^done)(UIImage *out);
+@end
+@implementation KKCropVC {
+    UIScrollView *_sv; UIImageView *_iv; UIView *_mask; CAShapeLayer *_shade; CGRect _crop;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"移动和缩放";
+    self.view.backgroundColor = UIColor.blackColor;
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(kkCancel)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(kkDone)];
+    _sv = [UIScrollView new]; _sv.delegate = self; _sv.showsVerticalScrollIndicator = _sv.showsHorizontalScrollIndicator = NO;
+    _sv.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever; _sv.alwaysBounceVertical = _sv.alwaysBounceHorizontal = YES;
+    _iv = [[UIImageView alloc] initWithImage:self.image];
+    [_sv addSubview:_iv]; [self.view addSubview:_sv];
+    _mask = [UIView new]; _mask.userInteractionEnabled = NO;
+    _shade = [CAShapeLayer layer]; _shade.fillRule = kCAFillRuleEvenOdd; _shade.fillColor = [UIColor colorWithWhite:0 alpha:0.55].CGColor;
+    [_mask.layer addSublayer:_shade]; [self.view addSubview:_mask];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGRect B = self.view.bounds;
+    if (CGRectEqualToRect(_sv.frame, B)) return;
+    _sv.frame = B; _mask.frame = B;
+    CGFloat r = self.ratio > 0.1 ? self.ratio : 0.74;
+    CGFloat w = B.size.width * 0.7, h = w / r;
+    CGFloat maxH = B.size.height * 0.6; if (h > maxH) { h = maxH; w = h * r; }
+    _crop = CGRectMake((B.size.width - w) / 2, (B.size.height - h) / 2, w, h);
+    UIBezierPath *p = [UIBezierPath bezierPathWithRect:B];
+    [p appendPath:[UIBezierPath bezierPathWithRoundedRect:_crop cornerRadius:8]];
+    _shade.path = p.CGPath; _shade.frame = B;
+    CGSize is = self.image.size; if (is.width < 1 || is.height < 1) return;
+    _iv.frame = CGRectMake(0, 0, is.width, is.height); _sv.contentSize = is;
+    CGFloat mn = MAX(w / is.width, h / is.height);
+    _sv.minimumZoomScale = mn; _sv.maximumZoomScale = mn * 6; _sv.zoomScale = mn;
+    _sv.contentInset = UIEdgeInsetsMake(_crop.origin.y, _crop.origin.x, B.size.height - CGRectGetMaxY(_crop), B.size.width - CGRectGetMaxX(_crop));
+    _sv.contentOffset = CGPointMake((is.width * mn - w) / 2 - _crop.origin.x, (is.height * mn - h) / 2 - _crop.origin.y);
+}
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)sv { return _iv; }
+- (void)kkCancel { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)kkDone {
+    CGFloat z = _sv.zoomScale; if (z <= 0) return;
+    CGRect src = CGRectMake((_sv.contentOffset.x + _crop.origin.x) / z, (_sv.contentOffset.y + _crop.origin.y) / z, _crop.size.width / z, _crop.size.height / z);
+    CGSize sz = CGSizeMake(round(240 * _crop.size.width / _crop.size.height), 240);
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat]; fmt.scale = 1; fmt.opaque = YES;
+    UIImage *img = self.image;
+    UIImage *out = [[[UIGraphicsImageRenderer alloc] initWithSize:sz format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        CGFloat k = sz.width / src.size.width;
+        [UIColor.blackColor setFill]; UIRectFill(CGRectMake(0, 0, sz.width, sz.height));
+        [img drawInRect:CGRectMake(-src.origin.x * k, -src.origin.y * k, img.size.width * k, img.size.height * k)];
+    }];
+    void (^d)(UIImage *) = self.done;
+    [self dismissViewControllerAnimated:YES completion:^{ if (d) d(out); }];
+}
+@end
+
 @interface KKLettersPage : KKPage <PHPickerViewControllerDelegate>
+- (NSArray<UIButton *> *)kkKeys;
+- (BOOL)kkSplitWholeImage:(UIImage *)img;
+- (void)kkPickImageFor:(NSString *)ch;
+- (BOOL)kkWriteKeyImage:(UIImage *)out key:(NSString *)ch;
 @end
 @implementation KKLettersPage {
     NSMutableArray<UIButton *> *_keys;
@@ -977,6 +1041,7 @@ static UIImage *KKThumb(UIImage *src) {
             [_keys addObject:b]; [_kb addSubview:b];
         }
     _kb.layer.cornerRadius = 12;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"整图" style:UIBarButtonItemStylePlain target:self action:@selector(kkWholeMenu:)];   // 2.10.80
     [self kkLayoutKeyboard];
     [self kkColorChanged];
 }
@@ -1020,7 +1085,7 @@ static UIImage *KKThumb(UIImage *src) {
     // 2.10.65：在键盘图上设了字母色，就自动把「字母键配色」切到逐个自定义、打开自定义配色（否则设了不生效）
     BOOL any = NO;
     for (UIButton *b in _keys) { NSString *ch = b.accessibilityIdentifier;
-        if (KKGet([@"Let" stringByAppendingString:ch]) || [KKGet([@"LetImg" stringByAppendingString:ch]) longLongValue] > 0) { any = YES; break; } }
+        if (KKGet([@"Let" stringByAppendingString:ch]) || KKGet([@"LetFg" stringByAppendingString:ch]) || [KKGet([@"LetImg" stringByAppendingString:ch]) longLongValue] > 0) { any = YES; break; } }
     if (any && _kb.window) {
         if ([KKGet(@"LetterScheme") integerValue] != 7) KKSet(@"LetterScheme", @7);
         if (![KKGet(@"ColorsEnabled") boolValue]) KKSet(@"ColorsEnabled", @YES);
@@ -1050,6 +1115,8 @@ static UIImage *KKThumb(UIImage *src) {
             [b setTitleColor:(lt ? UIColor.blackColor : UIColor.whiteColor) forState:UIControlStateNormal];
             [b bringSubviewToFront:b.titleLabel];
         } else [iv removeFromSuperview];
+        UIColor *uf = KKHex(KKGet([@"LetFg" stringByAppendingString:ch]));   // 2.10.80 单键字色
+        if (uf) [b setTitleColor:uf forState:UIControlStateNormal];
     }
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)p { [super traitCollectionDidChange:p]; [self kkColorChanged]; }
@@ -1066,6 +1133,11 @@ static UIImage *KKThumb(UIImage *src) {
         [sp setProperty:[@"Let" stringByAppendingString:ch] forKey:@"kkColorKey"];
         [ws pickColor:sp];
     }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"设置字色" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {   // 2.10.80
+        PSSpecifier *sp = [PSSpecifier preferenceSpecifierNamed:[name stringByAppendingString:@" 字色"] target:ws set:nil get:nil detail:nil cell:PSButtonCell edit:nil];
+        [sp setProperty:[@"LetFg" stringByAppendingString:ch] forKey:@"kkColorKey"];
+        [ws pickColor:sp];
+    }]];
     [a addAction:[UIAlertAction actionWithTitle:hasImg ? @"更换图片" : @"设置图片" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [ws kkPickImageFor:ch]; }]];
     if (hasImg) [a addAction:[UIAlertAction actionWithTitle:@"删除图片" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
         [[NSFileManager defaultManager] removeItemAtPath:jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", ch]) error:nil];
@@ -1075,6 +1147,50 @@ static UIImage *KKThumb(UIImage *src) {
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     a.popoverPresentationController.sourceView = b; a.popoverPresentationController.sourceRect = b.bounds;
     [self presentViewController:a animated:YES completion:nil];
+}
+// 2.10.80：一张大图铺满整个键盘，按页面上每个键的位置切成小图
+- (void)kkWholeMenu:(UIBarButtonItem *)bi {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"整图" message:@"选一张图铺满整个键盘，每个键切到自己那一块；已设的单键图片会被替换。" preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) ws = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"选一张图铺满全部按键" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [ws kkPickImageFor:@"*"]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"清除全部按键图片" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        for (UIButton *b in ws.kkKeys) {
+            NSString *k = b.accessibilityIdentifier;
+            [[NSFileManager defaultManager] removeItemAtPath:jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", k]) error:nil];
+            if ([KKGet([@"LetImg" stringByAppendingString:k]) longLongValue] > 0) KKSet([@"LetImg" stringByAppendingString:k], @0);
+        }
+        [ws kkColorChanged];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.barButtonItem = bi;
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (NSArray<UIButton *> *)kkKeys { return _keys; }
+- (BOOL)kkWriteKeyImage:(UIImage *)out key:(NSString *)ch {
+    NSData *jpg = UIImageJPEGRepresentation(out, 0.9);
+    NSString *path = jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", ch]);
+    BOOL ok = jpg && [jpg writeToFile:path atomically:YES];
+    if (ok) chmod(path.fileSystemRepresentation, 0644);
+    return ok;
+}
+- (BOOL)kkSplitWholeImage:(UIImage *)img {
+    // 图等比铺满键盘框（aspect fill），每个键取它在框里那一块
+    CGSize B = _kb.bounds.size; if (B.width < 10 || B.height < 10) return NO;
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat]; fmt.scale = 1; fmt.opaque = YES;
+    CGFloat s0 = MAX(B.width / MAX(img.size.width, 1), B.height / MAX(img.size.height, 1));
+    CGSize dsz = CGSizeMake(img.size.width * s0, img.size.height * s0);
+    CGPoint o = CGPointMake((B.width - dsz.width) / 2, (B.height - dsz.height) / 2);
+    BOOL all = YES;
+    for (UIButton *b in _keys) {
+        CGRect f = b.frame;
+        CGFloat px = 240.0 / MAX(f.size.height, 1);   // 每点多少像素：高 240
+        CGSize sz = CGSizeMake(round(f.size.width * px), 240);
+        UIImage *out = [[[UIGraphicsImageRenderer alloc] initWithSize:sz format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+            [img drawInRect:CGRectMake((o.x - f.origin.x) * px, (o.y - f.origin.y) * px, dsz.width * px, dsz.height * px)];
+        }];
+        if (![self kkWriteKeyImage:out key:b.accessibilityIdentifier]) all = NO;
+    }
+    return all;
 }
 - (void)kkPickImageFor:(NSString *)ch {
     _imgKey = ch;
@@ -1094,29 +1210,43 @@ static UIImage *KKThumb(UIImage *src) {
     [ip loadObjectOfClass:UIImage.class completionHandler:^(id<NSItemProviderReading> obj, NSError *err) {
         UIImage *img = [(NSObject *)obj isKindOfClass:UIImage.class] ? (UIImage *)obj : nil;
         if (!img) return;
-        // 键很小：居中裁成键的比例（约 3:4）、最长边 240 像素，存 JPEG
-        CGFloat iw = img.size.width, ih = img.size.height; if (iw < 1 || ih < 1) return;
-        CGFloat ratio = 0.74, cw = iw, chh = iw / ratio;
-        if (chh > ih) { chh = ih; cw = ih * ratio; }
-        CGSize sz = CGSizeMake(round(240 * ratio), 240);
-        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat]; fmt.scale = 1; fmt.opaque = YES;
-        UIImage *out = [[[UIGraphicsImageRenderer alloc] initWithSize:sz format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *c) {
-            CGFloat s0 = sz.width / cw;
-            [img drawInRect:CGRectMake(-(iw - cw) / 2 * s0, -(ih - chh) / 2 * s0, iw * s0, ih * s0)];
-        }];
-        NSData *jpg = UIImageJPEGRepresentation(out, 0.9);
-        NSString *path = jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", ch]);
-        BOOL ok = jpg && [jpg writeToFile:path atomically:YES];
-        if (ok) chmod(path.fileSystemRepresentation, 0644);
+        if ([ch isEqualToString:@"*"]) {   // 2.10.80 整图
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(ws) ss = ws; if (!ss) return;
+                BOOL ok = [ss kkSplitWholeImage:img];
+                long long st = (long long)([NSDate date].timeIntervalSince1970 * 1000);
+                for (UIButton *b in ss.kkKeys) CFPreferencesSetAppValue((__bridge CFStringRef)[@"LetImg" stringByAppendingString:b.accessibilityIdentifier], (__bridge CFPropertyListRef)@(st), KKDOMAIN);
+                KKSet(@"LetterScheme", @7);
+                [ss kkColorChanged];
+                if (!ok) {
+                    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"部分保存失败" message:@"有的按键图片没写进去。" preferredStyle:UIAlertControllerStyleAlert];
+                    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+                    [ss presentViewController:a animated:YES completion:nil];
+                }
+            });
+            return;
+        }
+        // 2.10.80：先弹裁剪框，按这个键的比例拖动/缩放选区，再存高 240 像素的 JPEG
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!ok) {
-                UIAlertController *a = [UIAlertController alertControllerWithTitle:@"保存失败" message:@"无法写入图片文件。" preferredStyle:UIAlertControllerStyleAlert];
-                [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-                [ws presentViewController:a animated:YES completion:nil];
-                return;
-            }
-            KKSet([@"LetImg" stringByAppendingString:ch], @((long long)([NSDate date].timeIntervalSince1970 * 1000)));
-            [ws kkColorChanged];
+            __strong typeof(ws) ss = ws; if (!ss) return;
+            CGFloat ratio = 0.74;
+            for (UIButton *b in ss.kkKeys) if ([b.accessibilityIdentifier isEqualToString:ch] && b.bounds.size.height > 1) ratio = b.bounds.size.width / b.bounds.size.height;
+            KKCropVC *cv = [KKCropVC new];
+            cv.image = img; cv.ratio = ratio;
+            cv.done = ^(UIImage *out) {
+                __strong typeof(ws) s2 = ws; if (!s2 || !out) return;
+                if (![s2 kkWriteKeyImage:out key:ch]) {
+                    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"保存失败" message:@"无法写入图片文件。" preferredStyle:UIAlertControllerStyleAlert];
+                    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+                    [s2 presentViewController:a animated:YES completion:nil];
+                    return;
+                }
+                KKSet([@"LetImg" stringByAppendingString:ch], @((long long)([NSDate date].timeIntervalSince1970 * 1000)));
+                [s2 kkColorChanged];
+            };
+            UINavigationController *nc = [[UINavigationController alloc] initWithRootViewController:cv];
+            nc.modalPresentationStyle = UIModalPresentationFullScreen;
+            [ss presentViewController:nc animated:YES completion:nil];
         });
     }];
 }

@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.79"
+#define KKVERSION @"2.10.80"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -240,7 +240,7 @@ static void KKLoadPrefs(void) {
     for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"KeyTranslucent", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD", @"LetterScheme"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
-    for (NSString *ch in KKSingleKeyNames()) [sig appendFormat:@"%@;%@;", m[[@"Let" stringByAppendingString:ch]] ?: @"", m[[@"LetImg" stringByAppendingString:ch]] ?: @""];   // 2.10.58 逐个字母颜色；2.10.74 数字键 + 单键图片
+    for (NSString *ch in KKSingleKeyNames()) [sig appendFormat:@"%@;%@;%@;", m[[@"Let" stringByAppendingString:ch]] ?: @"", m[[@"LetImg" stringByAppendingString:ch]] ?: @"", m[[@"LetFg" stringByAppendingString:ch]] ?: @""];   // 2.10.58 逐个字母颜色；2.10.74 数字键 + 单键图片
     // 2.10.15：带上版本号（换绘制方式后系统磁盘键盘缓存里还是旧灰图，2.10.14 诊断：我们已自己填色但画面不变），
     // 并用 FNV 代替 -hash（长字符串的 -hash 只看头中尾各一段，中间的设置变了可能不失效）
     [sig appendString:KKVERSION];
@@ -4218,7 +4218,21 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         BOOL ret = [kid isEqualToString:@"return"];
         BOOL blue = ret && !gPicTheme && gStyle26 && KKTraitsBlue(t, light);   // 2.10.18：画面主题回车也走字母键同款（用户要）   // 2.10.16：画面主题所有回车（换行/前往）都用主色
         UIKBGradient *g = nil; NSString *fg = nil; BOOL pic = NO; NSString *tag = @"";
-        if (gPicTheme && !blue) {   /* 2.10.8 诊断：恢复彩色键以复现灰度 */   // 2.10.7：用户要画面主题按键像默认（白 / 深色 #3E3E40）：彩色键会被画进灰度位图变灰（IMG_3463）
+        // 2.10.80：图片主题下，逐个自定义里单独设了颜色/图片的键也生效
+        UIKBGradient *sg = nil; UIColor *sgf = nil; NSString *sgt = nil;
+        if (gPicTheme && !blue && [KKP(@"LetterScheme") integerValue] == 7) {
+            UIColor *iavg = nil; NSString *itag = nil;
+            UIImage *simg = KKSingleKeyImage(space ? @"space" : kid, &iavg, &itag);
+            if (simg && (sg = KKImageGradient(simg, iavg, itag))) {
+                CGFloat r0 = 0, g0 = 0, b0 = 0, a0 = 1; [iavg getRed:&r0 green:&g0 blue:&b0 alpha:&a0];
+                sgf = (0.299 * r0 + 0.587 * g0 + 0.114 * b0 > 0.6) ? KKRGB(0x1C1C1E) : UIColor.whiteColor; sgt = itag;
+            } else {
+                UIColor *sc = (!func && !space) ? KKLetterColor(kid, light, &sgf) : KKFuncSchemeColor(space ? @"space" : kid, light, &sgf);
+                if (sc && (sg = KKKeyGradient(sc))) sgt = [@"L" stringByAppendingString:KKRGBAString(sc)];
+            }
+        }
+        if (sg) { g = sg; fg = KKRGBAString(sgf); tag = sgt; pic = YES; }
+        else if (gPicTheme && !blue) {   /* 2.10.8 诊断：恢复彩色键以复现灰度 */   // 2.10.7：用户要画面主题按键像默认（白 / 深色 #3E3E40）：彩色键会被画进灰度位图变灰（IMG_3463）
             // 图片主题：按键 = 正下方图片平均色 + 白玻璃，预混成不透明（每个键颜色不同，缓存 key 带颜色）
             CGRect kf = [key respondsToSelector:@selector(frame)] ? key.frame : CGRectZero;
             UIColor *c = KKPicKeyColor(kf, cls == 1 && gFuncGrey);
@@ -4305,6 +4319,12 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
                 }
                 tag = [tag stringByAppendingFormat:@"acc%@%@", KKRGBAString(ac), objc_getAssociatedObject(ag, kKKImgKey) ? @"img" : @""];
             }
+        }
+        // 2.10.80：逐个自定义里单独设的字色
+        if ([KKP(@"LetterScheme") integerValue] == 7) {
+            NSString *K = KKSingleKeyName(space ? @"space" : kid);
+            UIColor *uf = K ? KKHexColor(KKS([@"LetFg" stringByAppendingString:K])) : nil;
+            if (uf) { fg = KKRGBAString(uf); tag = [tag stringByAppendingFormat:@"F%@", fg]; }
         }
         if (fg) {
             KKFGSet(t.symbolStyle, fg);
@@ -5756,7 +5776,6 @@ static void KKKeyboardDidShow(NSString *bid) {
                 if (KKExtKBNow()) return;
                 for (UIView *v in gBackdrops.allObjects) if (v.window) { [v setNeedsLayout]; [v layoutIfNeeded]; }
             });
-            if (NO && KKOn() && gKBWasHidden) KKSwDiagStart();   // 2.10.49：弹键盘诊断关掉   // 2.10.43 弹键盘诊断（换过输入法后的第一次从收起状态弹出）
             gKBWasHidden = NO;
             KKSettle(0.8);   // 2.9.62：弹出时 App 的栏还在动，圆角旁先用记住的颜色（2.9.70：0.45→0.8，Reynard 完成栏晚到）
             for (UIView *v in gBackdrops.allObjects) { [v setNeedsLayout]; [v layoutIfNeeded]; }
@@ -5803,19 +5822,7 @@ static void KKKeyboardDidShow(NSString *bid) {
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (gExtSwitchAt == t0) { UIView *h = hidAV; h.alpha = 1; } });
                 } else { UIView *h = hidAV; if (h) h.alpha = 1; hidAV = nil; if (gAV.alpha < 1) gAV.alpha = 1; }
             }
-            if (NO && gExtKB && gSysKBH > 0 && KKOn()) {   // 2.9.87（方案 A）：不做切换防跳，不补底边距
-                gExtHoldH = gSysKBH; gExtHoldAt = CFAbsoluteTimeGetCurrent(); gExtExtra = 0;
-                // 2.9.84：第三方报完高度后系统不一定再问底边距 → 补上的那截留着（讯飞上下多出空白，重进才好）。
-                // 保持结束时还补着就让系统重排一次
-                // 2.9.85：每 0.1 秒看一次，键盘一被撑得比原高度还高就马上重排（不再等 1.6 秒）；1.6 秒时还补着也重排
-                CGFloat hold = gExtHoldH; CFAbsoluteTime t0 = gExtHoldAt;
-                for (int i = 1; i <= 16; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    if (gExtHoldAt != t0 || !KKExtKBNow()) return;
-                    BOOL over = gKBFrame.size.height > hold + 1.5;
-                    if (gExtExtra > 0.5 && (over || i == 16)) { gExtExtra = 0; gExtHoldH = 0; KKTL(@"保持结束重排"); [KKInputResponder() reloadInputViews]; }
-                    else if (i == 16) gExtHoldH = 0;
-                });
-            } else gExtHoldH = 0;
+            gExtHoldH = 0;   // 2.10.80：删掉 2.9.84 起关着的切换防跳代码（方案 A 定稿）
             if (gExtKB && gDiagT0 > 0) { gSwitchAt = CFAbsoluteTimeGetCurrent(); gDiagTLDone = NO; gDiagT0 = CFAbsoluteTimeGetCurrent(); [gDiagTL removeAllObjects]; KKTL([NSString stringWithFormat:@"切到第三方 kb%@", NSStringFromCGRect(gKBFrame)]); }
             if (gExtKB) { KKRestoreSystemViews(); for (UIView *b in gBackdrops.allObjects) for (UIView *v in b.subviews) if (v.tag == 0x6B6B) v.hidden = YES; } else KKSettle(0.45);
             // 2.9.62：切换输入法时整块键盘窗口淡入淡出一下（讯飞 / 系统键盘高度不同，直接换太生硬）
