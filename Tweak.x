@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.83"
+#define KKVERSION @"2.10.84"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1451,7 +1451,8 @@ static void KKKeyFace(UIView *v) {
     v.layer.shadowOpacity = (gStyle26 || gPicTheme) ? 0 : 0.30;   // 2.10.21：iOS 26 无阴影
     BOOL glass = gPicTheme && !KKExtKB();
     BOOL g26 = !gPicTheme && !KKExtKB() && KKB(@"GlassKeys");   // 2.10.81：工具栏/底栏按钮同款玻璃边
-    v.layer.borderWidth = glass ? 1.5 : (g26 ? 1.0 : 0);
+    v.layer.borderWidth = glass ? 1.5 : 0;   // 2.10.84：g26 的边改由 KKButton layoutSubviews 画渐变边
+    (void)g26; [v setNeedsLayout];
     BOOL dk = v.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     v.layer.borderColor = glass ? [UIColor colorWithWhite:1 alpha:gPicDark ? 0.45 : 0.95].CGColor : [UIColor colorWithWhite:1 alpha:dk ? 0.28 : 0.85].CGColor;
     v.layer.shadowOffset = CGSizeMake(0, 1);
@@ -1465,6 +1466,41 @@ static void KKKeyFace(UIView *v) {
 @property BOOL isDock;
 @end
 @implementation KKButton
+// 2.10.84：工具栏/底栏按钮玻璃边和字母键一样：上亮下弱的白边 + 下半淡暗边 + 顶部柔光（2.10.81 用的整圈白 border 比键明显，用户反馈）
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CALayer *L = self.layer;
+    CAGradientLayer *glow = nil, *rim = nil, *dark = nil;
+    for (CALayer *x in [L.sublayers copy]) {
+        if ([x.name isEqualToString:@"kkGlow"]) glow = (CAGradientLayer *)x;
+        else if ([x.name isEqualToString:@"kkRim"]) rim = (CAGradientLayer *)x;
+        else if ([x.name isEqualToString:@"kkDark"]) dark = (CAGradientLayer *)x;
+    }
+    BOOL want = KKB(@"GlassKeys") && !gPicTheme && !KKExtKB() && self.backgroundColor && self.bounds.size.width > 6;
+    if (!want) { [glow removeFromSuperlayer]; [rim removeFromSuperlayer]; [dark removeFromSuperlayer]; return; }
+    BOOL dk = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    CGRect B = self.bounds; CGFloat rad = L.cornerRadius > 0 ? L.cornerRadius : 8.5;
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    if (!glow) { glow = [CAGradientLayer layer]; glow.name = @"kkGlow"; [L insertSublayer:glow atIndex:0]; }
+    glow.frame = B; glow.cornerRadius = rad; glow.masksToBounds = YES;
+    glow.colors = @[(id)[UIColor colorWithWhite:1 alpha:dk ? 0.14 : 0.75].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+    glow.locations = @[@0, @0.5];
+    void (^stroke)(CAGradientLayer *, CGFloat, CGFloat) = ^(CAGradientLayer *g, CGFloat inset, CGFloat w) {
+        g.frame = B;
+        CAShapeLayer *m = [CAShapeLayer layer];
+        m.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(B, inset, inset) cornerRadius:MAX(1, rad - inset)].CGPath;
+        m.fillColor = UIColor.clearColor.CGColor; m.strokeColor = UIColor.blackColor.CGColor; m.lineWidth = w;
+        g.mask = m;
+    };
+    if (!rim) { rim = [CAGradientLayer layer]; rim.name = @"kkRim"; [L insertSublayer:rim above:glow]; }
+    rim.colors = @[(id)[UIColor colorWithWhite:1 alpha:dk ? 0.38 : 0.95].CGColor, (id)[UIColor colorWithWhite:1 alpha:dk ? 0.08 : 0.25].CGColor];
+    stroke(rim, 0.75, 1.5);
+    if (!dark) { dark = [CAGradientLayer layer]; dark.name = @"kkDark"; [L insertSublayer:dark above:rim]; }
+    dark.colors = @[(id)[UIColor colorWithWhite:0 alpha:dk ? 0 : 0.04].CGColor, (id)[UIColor colorWithWhite:0 alpha:dk ? 0.25 : 0.16].CGColor];
+    dark.locations = @[@0.4, @1];
+    stroke(dark, 0.25, 1.0);
+    [CATransaction commit];
+}
 @end
 
 @interface KKTarget : NSObject
