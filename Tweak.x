@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.62"
+#define KKVERSION @"2.10.64"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3272,8 +3272,9 @@ static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
             h = MIN(h, im.size.height) * fr;
         }
     }
-    CGFloat sc = MIN(1, MAX(0.6, target / h));
-    if (sc > 0.98) { v.transform = CGAffineTransformIdentity; return; }
+    // 2.10.63：图标调到“大”时系统地球比工具栏图标小（IMG_3540）→ 也允许放大
+    CGFloat sc = MIN(1.8, MAX(0.6, target / h));
+    if (fabs(sc - 1) < 0.02) { v.transform = CGAffineTransformIdentity; return; }
     if (fabs(sc - cur) < 0.01) return;
     gr = CGRectMake(CGRectGetMidX(gr) - gr.size.width / cur / 2, CGRectGetMidY(gr) - h / 2, gr.size.width / cur, h);
     v.transform = CGAffineTransformIdentity;
@@ -3287,6 +3288,10 @@ static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRec
         gen = gPrefsGen;
         UIImage *ref = KKOutlineSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular) ?: KKSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular);
         tH = ref ? (KKInkHeight(ref) ?: ref.size.height) : 0;
+        // 2.10.64：用户要地球和复制/粘贴图标一样大（IMG_3540）：目标高度取 doc.on.doc 笔画高（圆形视觉偏大，取 0.92）
+        UIImage *doc = KKOutlineSymbol(@"doc.on.doc", KKToolGlyph(), UIImageSymbolWeightRegular);
+        CGFloat dH = doc ? (KKInkHeight(doc) ?: doc.size.height) : 0;
+        if (dH * 0.92 > tH) tH = dH * 0.92;
     }
     if (tH <= 0) return;
     KKScaleOneSys(globe, dock, gR, tH);
