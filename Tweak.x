@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.80"
+#define KKVERSION @"2.10.81"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -238,7 +238,7 @@ static void KKLoadPrefs(void) {
     gPrefs = m;
     NSMutableString *sig = [NSMutableString string];
     for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"KeyTranslucent", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
-                          @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD", @"LetterScheme"])
+                          @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD", @"LetterScheme", @"GlassKeys"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
     for (NSString *ch in KKSingleKeyNames()) [sig appendFormat:@"%@;%@;%@;", m[[@"Let" stringByAppendingString:ch]] ?: @"", m[[@"LetImg" stringByAppendingString:ch]] ?: @"", m[[@"LetFg" stringByAppendingString:ch]] ?: @""];   // 2.10.58 逐个字母颜色；2.10.74 数字键 + 单键图片
     // 2.10.15：带上版本号（换绘制方式后系统磁盘键盘缓存里还是旧灰图，2.10.14 诊断：我们已自己填色但画面不变），
@@ -1428,8 +1428,10 @@ static NSArray *KKPillColors(void) {
         if (pic && !KKExtKB()) return pic;
         BOOL dk = tc.userInterfaceStyle == UIUserInterfaceStyleDark;
         // iOS 26：工具栏按钮和按键同色（默认白 / 深色 #3E3E40）；功能键选「灰色」时用灰
-        if (dk) return fd ?: (s26 ? KKRGB(grey ? 0x2C2C2E : 0x3E3E40) : [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92]);
-        return fl ?: (s26 ? KKRGB(grey ? 0xAEB3BD : 0xFFFFFF) : [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92]);
+        UIColor *bb = dk ? (fd ?: (s26 ? KKRGB(grey ? 0x2C2C2E : 0x3E3E40) : [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92]))
+                         : (fl ?: (s26 ? KKRGB(grey ? 0xAEB3BD : 0xFFFFFF) : [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92]));
+        if (KKB(@"GlassKeys") && !gPicTheme && !KKExtKB()) bb = KKMix(KKOpaque(bb), KKBaseColor(dk), 0.22);   // 2.10.81：和按键一样的假透明
+        return bb;
     }];
     UIColor *fg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         // 图片主题：候选栏可能被强制深色，按键盘真实外观选浅/深字色
@@ -1448,8 +1450,10 @@ static void KKKeyFace(UIView *v) {
     v.layer.shadowColor = UIColor.blackColor.CGColor;
     v.layer.shadowOpacity = (gStyle26 || gPicTheme) ? 0 : 0.30;   // 2.10.21：iOS 26 无阴影
     BOOL glass = gPicTheme && !KKExtKB();
-    v.layer.borderWidth = glass ? 1.5 : 0;
-    v.layer.borderColor = [UIColor colorWithWhite:1 alpha:gPicDark ? 0.45 : 0.95].CGColor;
+    BOOL g26 = !gPicTheme && !KKExtKB() && KKB(@"GlassKeys");   // 2.10.81：工具栏/底栏按钮同款玻璃边
+    v.layer.borderWidth = glass ? 1.5 : (g26 ? 1.0 : 0);
+    BOOL dk = v.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    v.layer.borderColor = glass ? [UIColor colorWithWhite:1 alpha:gPicDark ? 0.45 : 0.95].CGColor : [UIColor colorWithWhite:1 alpha:dk ? 0.28 : 0.85].CGColor;
     v.layer.shadowOffset = CGSizeMake(0, 1);
     v.layer.shadowRadius = 0;
 }
@@ -3691,6 +3695,7 @@ static NSString *KKRGBAString(UIColor *c) {
 // 2.9.3 的 gradientWithFlatColor:@"rgba(...)" 在 iOS 15 上画成纯黑，已弃用。
 // 这种渐变没有颜色名：长按变体弹窗若拿到它的「拷贝」（-[UIKBGradient copyWithZone:] 只拷名字、丢掉 _color）
 // 就会 -[UIKBGradient CGGradient] → UIKBGetNamedColor(NULL) → strlen 崩。防护见下面 KKInstallGradientGuards + GradGuard
+static const void *kKKFaceKey = &kKKFaceKey;
 static UIKBGradient *KKKeyGradient(UIColor *c) {
     if (!c) return nil;
     static NSCache *cache; static dispatch_once_t once;
@@ -3703,6 +3708,7 @@ static UIKBGradient *KKKeyGradient(UIColor *c) {
     if (!cgClass || ![cgClass respondsToSelector:@selector(gradientWithUIColor:)]) return nil;   // 没有就不改系统 traits
     @try { g = [cgClass gradientWithUIColor:oc]; } @catch (NSException *e) { g = nil; }
     if (![g isKindOfClass:cgClass]) return nil;
+    objc_setAssociatedObject(g, kKKFaceKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);   // 2.10.81：这是按键面（玻璃感只画在按键上）
     [cache setObject:g forKey:key];
     return g;
 }
@@ -4011,6 +4017,44 @@ static UIKBGradient *KKGlassGradient(CGRect kf) {
         return g;
     }
 }
+// 2.10.81：iOS 26 液态玻璃（默认主题，用户按预览图选定）：按键色往键盘底色混一点（假透明，iOS 15 真透明会黑）、
+// 顶部柔光、上亮下弱的镜面边，无阴影。图片键只加柔光和边
+static void KKDrawGlass26(CGContextRef cx, CGRect r, UIColor *c, BOOL image) {
+    CGRect cb = CGRectIntersection(r, CGContextGetClipBoundingBox(cx));
+    if (!CGRectIsNull(cb) && cb.size.width > 4 && cb.size.height > 4) r = cb;
+    CGFloat cr = 1, cg = 1, cbl = 1, ca = 1; [c getRed:&cr green:&cg blue:&cbl alpha:&ca];
+    BOOL dk = (0.299 * cr + 0.587 * cg + 0.114 * cbl) < 0.45;
+    if (!image) {
+        UIColor *m = KKMix(c, KKBaseColor(gKBLight == 0), 0.22);
+        CGContextSetFillColorWithColor(cx, m.CGColor); CGContextFillRect(cx, r);
+    }
+    CGFloat rad = 8.5;
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    // 顶部柔光
+    CGFloat g0 = dk ? 0.10 : 0.30;
+    CGFloat c1[8] = {1, 1, 1, g0, 1, 1, 1, 0}, l1[2] = {0, 1};
+    CGGradientRef hg = CGGradientCreateWithColorComponents(cs, c1, l1, 2);
+    if (hg) {
+        CGContextSaveGState(cx); CGContextClipToRect(cx, r);
+        CGContextDrawLinearGradient(cx, hg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r) + r.size.height * 0.5), 0);
+        CGContextRestoreGState(cx); CGGradientRelease(hg);
+    }
+    // 镜面边：描边后用上亮下弱的渐变填进描边路径
+    CGFloat e0 = dk ? 0.38 : 0.95, e1 = dk ? 0.08 : 0.25;
+    CGFloat c2[8] = {1, 1, 1, e0, 1, 1, 1, e1}, l2[2] = {0, 1};
+    CGGradientRef eg = CGGradientCreateWithColorComponents(cs, c2, l2, 2);
+    CGColorSpaceRelease(cs);
+    if (eg && r.size.width > 6 && r.size.height > 6) {
+        CGRect in = CGRectInset(r, 0.75, 0.75);
+        CGPathRef rp = CGPathCreateWithRoundedRect(in, MAX(1, rad - 0.75), MAX(1, rad - 0.75), NULL);
+        CGContextSaveGState(cx);
+        CGContextAddPath(cx, rp); CGContextSetLineWidth(cx, 1.5); CGContextReplacePathWithStrokedPath(cx); CGContextClip(cx);
+        CGContextDrawLinearGradient(cx, eg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMaxY(r)), 0);
+        CGContextRestoreGState(cx);
+        CGPathRelease(rp);
+    }
+    if (eg) CGGradientRelease(eg);
+}
 // 2.10.25：Liquid Glass（用户按预览图 C 选定）：键下底图外扩一圈压进键里（透镜折射）+ 微糊（缩小再放大，不用 CoreImage），
 // 白玻璃层、内发光一圈、上亮下弱的镜面边；无暗边、无阴影
 static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback) {
@@ -4187,6 +4231,7 @@ static UIKBGradient *KKImageGradient(UIImage *img, UIColor *avg, NSString *tag) 
         @try { g = [cgClass gradientWithUIColor:KKOpaque(avg)]; } @catch (NSException *ex) { g = nil; }
         if (![g isKindOfClass:cgClass]) return nil;
         objc_setAssociatedObject(g, kKKImgKey, img, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(g, kKKFaceKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (cache.count > 80) [cache removeAllObjects];
         cache[tag] = g;
         return g;
@@ -4548,7 +4593,7 @@ static int KKCtxKind(CGContextRef c) {
     return 0;
 }
 static BOOL KKFmtForceWanted(void) {
-    return KKLookActive() && (gPicTheme || KKB(@"ColorsEnabled") || [KKP(@"LetterScheme") integerValue] > 0);   // 2.10.67：字母键配色也要 RGB 位图，否则彩色字母被画成灰（几乎白）
+    return KKLookActive() && (gPicTheme || KKB(@"ColorsEnabled") || KKB(@"GlassKeys") || [KKP(@"LetterScheme") integerValue] > 0);   // 2.10.81 玻璃感   // 2.10.67：字母键配色也要 RGB 位图，否则彩色字母被画成灰（几乎白）
 }
 static long long KKRGBFormat(void) {
     if (gRGBFmt != -2) return gRGBFmt;
@@ -4790,6 +4835,7 @@ static void KKFDSchedule(void) {
                     CGContextSetInterpolationQuality(cx, kCGInterpolationHigh);
                     [kimg drawInRect:dr];
                     UIGraphicsPopContext();
+                    if (!gPicTheme && KKB(@"GlassKeys")) { CGContextRestoreGState(cx); CGContextSaveGState(cx); KKDrawGlass26(cx, r, c, YES); }
                 } else if (gv) {
                     KKDrawGlass(cx, r, gv.CGRectValue, c);
                 } else if (g2.count == 2 && gPicTheme) {
@@ -4799,6 +4845,8 @@ static void KKFDSchedule(void) {
                         CGContextDrawLinearGradient(cx, gg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMaxY(r)), kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
                         CGGradientRelease(gg);
                     } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
+                } else if (!gPicTheme && KKB(@"GlassKeys") && objc_getAssociatedObject(g, kKKFaceKey)) {
+                    KKDrawGlass26(cx, r, c, NO);   // 2.10.81
                 } else { CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r); }
                 CGContextRestoreGState(cx);
                 KKFD(@"ourfill");
