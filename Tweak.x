@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.77"
+#define KKVERSION @"2.10.78"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
