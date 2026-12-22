@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.97"
+#define KKVERSION @"2.10.98"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4325,6 +4325,52 @@ static UIKBGradient *KKPopupGradient(UIColor *c) {
     [cache setObject:g forKey:k];   // 不打 kKKFaceKey：气泡形状不是圆角矩形，不画玻璃边
     return g;
 }
+// 2.10.98：图片方案下长按气泡也铺图：整图方案铺整张图，贴纸方案淡色底 + 这个键的小图（右侧居中）；
+// 叠一层白（浅色）/ 黑（深色）让系统候选字看得清。不打 kKKFaceKey（气泡不是圆角矩形，不画玻璃边）
+static UIKBGradient *KKPopupImageGradient(NSInteger sc, NSString *kid, UIKBTree *key, UIKBTree *kp, BOOL light) {
+    if (sc < 8 || sc > 13) return nil;
+    NSString *tag = [NSString stringWithFormat:@"P%ld|%d|%@", (long)sc, light, kid ?: @""];
+    static NSMutableDictionary *cache; static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; });
+    @synchronized (cache) { UIKBGradient *hit = cache[tag]; if (hit) return hit; }
+    if (!gColorCopyAdded) return nil;
+    UIColor *avg = nil; NSString *st = nil;
+    if (!KKSchemeKeyImage(sc, kid, key, kp, light, &avg, &st) || !avg) return nil;
+    CGSize ps = CGSizeMake(240, 150);
+    UIGraphicsImageRendererFormat *fm = [UIGraphicsImageRendererFormat preferredFormat]; fm.scale = 3; fm.opaque = YES;
+    UIImage *full = KKSchemeFull(sc);
+    NSArray *T = full ? nil : KKSchemeTiles(KKSchemeSet(sc));
+    UIImage *img = nil;
+    @try { img = [[[UIGraphicsImageRenderer alloc] initWithSize:ps format:fm] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        CGContextRef cx = c.CGContext;
+        if (full) {
+            CGSize is = full.size; CGFloat s0 = MAX(ps.width / MAX(is.width, 1), ps.height / MAX(is.height, 1));
+            [full drawInRect:CGRectMake((ps.width - is.width * s0) / 2, (ps.height - is.height * s0) / 2, is.width * s0, is.height * s0)];
+        } else {
+            UIColor *bg = avg;
+            CGContextSetFillColorWithColor(cx, bg.CGColor); CGContextFillRect(cx, CGRectMake(0, 0, ps.width, ps.height));
+            NSString *k1 = kid.length == 1 ? kid.lowercaseString : nil;
+            NSRange lr = k1 ? [@"qwertyuiopasdfghjklzxcvbnm" rangeOfString:k1] : NSMakeRange(NSNotFound, 0);
+            NSInteger idx = lr.location != NSNotFound ? (NSInteger)lr.location : (NSInteger)(KKHash64(kid ?: @"") % 30);
+            UIImage *ic = T.count == 30 ? T[idx][0] : nil;
+            if (ic) {
+                CGFloat side = ps.height * 0.55, s1 = side / MAX(1, MAX(ic.size.width, ic.size.height));
+                CGSize d = CGSizeMake(ic.size.width * s1, ic.size.height * s1);
+                [ic drawInRect:CGRectMake(ps.width * 0.94 - d.width, (ps.height - d.height) / 2, d.width, d.height) blendMode:kCGBlendModeNormal alpha:light ? 0.9 : 0.75];
+            }
+        }
+        CGContextSetFillColorWithColor(cx, [UIColor colorWithWhite:light ? 1 : 0 alpha:full ? 0.5 : 0.25].CGColor);
+        CGContextFillRect(cx, CGRectMake(0, 0, ps.width, ps.height));
+    }]; } @catch (NSException *e) { img = nil; }
+    if (!img) return nil;
+    Class cgClass = objc_getClass("UIKBColorGradient");
+    UIKBGradient *g = nil;
+    UIColor *base = light ? KKMix(avg, UIColor.whiteColor, 0.5) : KKMix(avg, UIColor.blackColor, 0.5);
+    @try { g = [cgClass gradientWithUIColor:KKOpaque(base)]; } @catch (NSException *e) { g = nil; }
+    if (![g isKindOfClass:cgClass]) return nil;
+    objc_setAssociatedObject(g, kKKImgKey, img, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @synchronized (cache) { if (cache.count > 60) [cache removeAllObjects]; cache[tag] = g; }
+    return g;
+}
 static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (gPicTheme || KKExtKB() || !gTraitLock) return;   // 2.10.90：开关去掉，一直生效
     @synchronized (gTraitLock) {
@@ -4332,6 +4378,17 @@ static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBT
         BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
         NSString *kid = KKKeyID(key);
         if (![kid isKindOfClass:NSString.class] || !kid.length) return;
+        UIKBGradient *pig = KKPopupImageGradient([KKP(@"LetterScheme") integerValue], kid, key, kp, light);   // 2.10.98
+        if (pig) {
+            t.backgroundGradient = pig;
+            if ([t respondsToSelector:@selector(setLayeredBackgroundGradient:)]) t.layeredBackgroundGradient = pig;
+            if ([t respondsToSelector:@selector(setHashString:)]) {
+                NSString *hs = t.hashString ?: @""; NSRange rr = [hs rangeOfString:@"|kk"];
+                if (rr.location != NSNotFound) hs = [hs substringToIndex:rr.location];
+                t.hashString = [NSString stringWithFormat:@"%@|kk%016llx", hs, KKHash64([NSString stringWithFormat:@"popimg%@%d%@", kid, light, gLookSig])];
+            }
+            return;
+        }
         UIColor *fgc = nil, *c = nil;
         UIColor *avg = nil; NSString *itag = nil;
         if (KKSingleKeyImage(kid, &avg, &itag) && avg) c = avg;
@@ -4956,7 +5013,7 @@ static void KKFDSchedule(void) {
                     CGContextSetInterpolationQuality(cx, kCGInterpolationHigh);
                     [kimg drawInRect:dr];
                     UIGraphicsPopContext();
-                    if (!gPicTheme && KKB(@"GlassKeys")) { CGContextRestoreGState(cx); CGContextSaveGState(cx); KKDrawGlass26(cx, r, c, YES); }
+                    if (!gPicTheme && KKB(@"GlassKeys") && objc_getAssociatedObject(g, kKKFaceKey)) { CGContextRestoreGState(cx); CGContextSaveGState(cx); KKDrawGlass26(cx, r, c, YES); }   // 2.10.98：长按气泡的图片不画按键玻璃边
                 } else if (gv) {
                     KKDrawGlass(cx, r, gv.CGRectValue, c);
                 } else if (g2.count == 2 && gPicTheme) {
