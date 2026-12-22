@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.68"
+#define KKVERSION @"2.10.69"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3320,7 +3320,9 @@ static void KKSysOverlay(UIView *dock, UIView *sv, CGRect gR, const void *slot, 
             sz = im.size;
         } else {
             im = src;
-            CGFloat h = gR.size.height * 1.33;   // 位图：比原来高 1/3（IMG_3548：右下 42 对复制 56）
+            // 2.10.69：位图按框放大在讯飞下过大、冲出方块（IMG_3549）→ 高度直接等于我们画的地球高度
+            UIImage *gl = KKOutlineSymbol(@"globe", pt, UIImageSymbolWeightRegular);
+            CGFloat h = gl ? gl.size.height : MIN(gR.size.height, 24);
             sz = CGSizeMake(src.size.height > 0 ? h * src.size.width / src.size.height : h, h);
         }
     }
