@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.70"
+#define KKVERSION @"2.10.71"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4059,6 +4059,7 @@ static void KKDrawGlass(CGContextRef cx, CGRect r, CGRect kf, UIColor *fallback)
     }
 }
 // 2.10.58：字母键配色（英文 / 全键盘拼音的 26 个字母键分别上色）。返回 nil = 不改；*fgOut 给字色
+static UIColor *KKSchemeColorAt(NSInteger sc, NSString *kid, CGFloat x, CGFloat y, BOOL light, UIColor **fgOut);
 static UIColor *KKLetterColor(NSString *kid, BOOL light, UIColor **fgOut) {
     NSInteger sc = [KKP(@"LetterScheme") integerValue];   // 2.10.70：存的是数字，KKS 只认字符串 → 一直读成 0，字母配色从没生效
     if (sc <= 0 || kid.length != 1) return nil;
@@ -4075,6 +4076,21 @@ static UIColor *KKLetterColor(NSString *kid, BOOL light, UIColor **fgOut) {
     }
     NSArray *p = pos[kid]; if (!p) return nil;
     CGFloat x = [p[0] doubleValue], y = [p[1] doubleValue];
+    return KKSchemeColorAt(sc, kid, x, y, light, fgOut);
+}
+// 2.10.71：用户要白色的功能键（shift/删除/123/空格/句点/回车）也跟字母一起上色：按它们在键盘上的大致位置取同一套颜色。逐个自定义不管功能键
+static UIColor *KKFuncSchemeColor(NSString *kid, BOOL light, UIColor **fgOut) {
+    NSInteger sc = [KKP(@"LetterScheme") integerValue];
+    if (sc <= 0 || sc >= 7 || !kid) return nil;
+    static NSDictionary *pos;
+    if (!pos) pos = @{@"shift": @[@0, @2], @"delete": @[@9, @2], @"more": @[@0, @2], @"globe": @[@1, @2], @"emoji": @[@1, @2],
+                      @"dictation": @[@2, @2], @"space": @[@4.5, @2], @".": @[@7, @2], @",": @[@7, @2], @"return": @[@9, @2]};
+    NSArray *p = pos[kid]; if (!p) return nil;
+    if (sc == 5) return nil;   // 元音高亮：功能键不涂
+    return KKSchemeColorAt(sc, kid, [p[0] doubleValue], [p[1] doubleValue], light, fgOut);
+}
+static UIColor *KKSchemeColorAt(NSInteger sc, NSString *kid, CGFloat x, CGFloat y, BOOL light, UIColor **fgOut) {
+    unichar ch = kid.length == 1 ? [kid characterAtIndex:0] : 'a';
     UIColor *c = nil, *fg = nil;
     switch (sc) {
         case 1: c = [UIColor colorWithHue:(x / 9.0) * 0.80 saturation:0.50 brightness:0.98 alpha:1]; break;   // 彩虹：按列 红→紫
@@ -4148,6 +4164,13 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         } else {
             NSDictionary *st = KKKeyStyle(light, func, space, blue);
             g = st[@"g"]; fg = st[@"fg"];
+            if (!blue && (func || space)) {   // 2.10.71：功能键跟字母配色
+                UIColor *lf = nil, *lc = KKFuncSchemeColor(space ? @"space" : kid, light, &lf);
+                if (lc) {
+                    UIKBGradient *lg = KKKeyGradient(lc);
+                    if (lg) { g = lg; fg = KKRGBAString(lf); tag = [NSString stringWithFormat:@"L%@", KKRGBAString(lc)]; }
+                }
+            }
             if (!func && !space && !blue) {   // 2.10.58：字母键配色（2.10.66：不再要求打开「启用键盘配色」，IMG_3546 三排三色没生效）
                 UIColor *lf = nil, *lc = KKLetterColor(kid, light, &lf);
                 if (lc) {
