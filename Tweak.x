@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.91"
+#define KKVERSION @"2.10.92"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4919,7 +4919,15 @@ static void KKFDSchedule(void) {
     NSString *orig = nil, *saved = nil; UIColor *c = nil;
     if ([st respondsToSelector:@selector(textColor)]) { saved = ((UIKBTextStyle *)st).textColor; c = KKFGParse(saved, &orig); }
     if (c && !KKRendererDetecting(self)) [(UIKBTextStyle *)st setTextColor:orig];
-    %orig;
+    // 2.10.92：shift / 删除这类小图标也染字色（IMG_3570 配色方案字是粉、这俩还是黑）；整块底图（比键框大）照旧不染
+    BOOL glyph = NO;
+    if (c && [img isKindOfClass:UIImage.class] && r.size.width > 4 && r.size.height > 4) {
+        CGSize is = ((UIImage *)img).size;
+        glyph = is.width > 0 && is.width < r.size.width * 0.8 && is.height < r.size.height * 0.8;
+    }
+    CGContextRef ctx = (glyph && !KKRendererDetecting(self)) ? KKRendererCtx(self) : NULL;
+    if (ctx) { KKTintBegin(ctx); %orig; KKTintEnd(ctx, c, r); }
+    else %orig;
     if (c) [(UIKBTextStyle *)st setTextColor:saved];
 }
 %end
