@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.85"
+#define KKVERSION @"2.10.86"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1430,7 +1430,7 @@ static NSArray *KKPillColors(void) {
         // iOS 26：工具栏按钮和按键同色（默认白 / 深色 #3E3E40）；功能键选「灰色」时用灰
         UIColor *bb = dk ? (fd ?: (s26 ? KKRGB(grey ? 0x2C2C2E : 0x3E3E40) : [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92]))
                          : (fl ?: (s26 ? KKRGB(grey ? 0xAEB3BD : 0xFFFFFF) : [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92]));
-        if (KKB(@"GlassKeys") && !gPicTheme && !KKExtKB()) bb = KKMix(KKOpaque(bb), KKBaseColor(dk), 0.38);   // 2.10.81：和按键一样的假透明
+        if (KKB(@"GlassKeys") && !gPicTheme && !KKExtKB()) bb = dk ? KKMix(KKOpaque(bb), UIColor.whiteColor, 0.08) : KKMix(KKOpaque(bb), KKBaseColor(dk), 0.38);   // 2.10.81：和按键一样的假透明
         return bb;
     }];
     UIColor *fg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -1483,7 +1483,7 @@ static void KKKeyFace(UIView *v) {
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     if (!glow) { glow = [CAGradientLayer layer]; glow.name = @"kkGlow"; [L insertSublayer:glow atIndex:0]; }
     glow.frame = B; glow.cornerRadius = rad; glow.masksToBounds = YES;
-    glow.colors = @[(id)[UIColor colorWithWhite:1 alpha:dk ? 0.14 : 0.75].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
+    glow.colors = @[(id)[UIColor colorWithWhite:1 alpha:dk ? 0.16 : 0.75].CGColor, (id)[UIColor colorWithWhite:1 alpha:0].CGColor];
     glow.locations = @[@0, @0.5];
     void (^stroke)(CAGradientLayer *, CGFloat, CGFloat) = ^(CAGradientLayer *g, CGFloat inset, CGFloat w) {
         g.frame = B;
@@ -4077,13 +4077,14 @@ static void KKDrawGlass26(CGContextRef cx, CGRect r, UIColor *c, BOOL image) {
     CGFloat cr = 1, cg = 1, cbl = 1, ca = 1; [c getRed:&cr green:&cg blue:&cbl alpha:&ca];
     BOOL dk = (0.299 * cr + 0.587 * cg + 0.114 * cbl) < 0.45;
     if (!image) {
-        UIColor *m = KKMix(c, KKBaseColor(gKBLight == 0), 0.38);   // 2.10.82：22% 在纯色页面上几乎看不出（IMG_3565），加深
+        // 2.10.82：22% 在纯色页面上几乎看不出（IMG_3565），加深；2.10.86：深色往底色混会和底色糊成一片（IMG_3569 键 55 底 43），深色改为稍微提亮
+        UIColor *m = dk ? KKMix(c, UIColor.whiteColor, 0.08) : KKMix(c, KKBaseColor(gKBLight == 0), 0.38);
         CGContextSetFillColorWithColor(cx, m.CGColor); CGContextFillRect(cx, r);
     }
     CGFloat rad = 8.5;
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     // 顶部柔光
-    CGFloat g0 = dk ? 0.14 : 0.75;
+    CGFloat g0 = dk ? 0.16 : 0.75;
     CGFloat c1[8] = {1, 1, 1, g0, 1, 1, 1, 0}, l1[2] = {0, 1};
     CGGradientRef hg = CGGradientCreateWithColorComponents(cs, c1, l1, 2);
     if (hg) {
