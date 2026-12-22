@@ -808,8 +808,26 @@ static UIImage *KKThumb(UIImage *src) {
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     [KKAllStored() writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"自动备份-%@.plist", [f stringFromDate:[NSDate date]]]] atomically:YES];
 }
+// 2.10.85：单键图片是 jbroot 里的文件，备份/导入/恢复默认要一起带上
+- (BOOL)coversKeyImages { return KKKeyMatches(@"LetImgA", [self backupPrefixes]); }
+- (NSDictionary *)keyImagesData {
+    NSMutableDictionary *m = [NSMutableDictionary dictionary];
+    NSString *dir = jbroot(@"/Library/KeyKit");
+    for (NSString *f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil] ?: @[]) {
+        if (![f hasPrefix:@"keyimg-"] || ![f hasSuffix:@".jpg"]) continue;
+        NSData *d = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:f]];
+        if (d) m[[f substringWithRange:NSMakeRange(7, f.length - 11)]] = d;
+    }
+    return m;
+}
+- (void)removeKeyImages {
+    NSString *dir = jbroot(@"/Library/KeyKit");
+    for (NSString *f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil] ?: @[])
+        if ([f hasPrefix:@"keyimg-"] && [f hasSuffix:@".jpg"]) [[NSFileManager defaultManager] removeItemAtPath:[dir stringByAppendingPathComponent:f] error:nil];
+}
 - (void)exportConfig {
-    NSDictionary *d = @{@"KeyKitBackup": @1, @"scope": [self backupName], @"prefs": [self currentSubset]};
+    NSMutableDictionary *d = [@{@"KeyKitBackup": @1, @"scope": [self backupName], @"prefs": [self currentSubset]} mutableCopy];
+    if ([self coversKeyImages]) { NSDictionary *ki = [self keyImagesData]; if (ki.count) d[@"keyImages"] = ki; }
     NSDateFormatter *f = [NSDateFormatter new]; f.dateFormat = @"yyyyMMdd";
     NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"KeyKit-%@-%@.plist", [self backupName], [f stringFromDate:[NSDate date]]]]];
     if (![d writeToURL:url atomically:YES]) { [self alert:@"导出失败" msg:nil]; return; }
@@ -836,6 +854,14 @@ static UIImage *KKThumb(UIImage *src) {
     [self autoBackup];
     int n = 0;
     for (NSString *k in prefs) if (KKKeyMatches(k, [self backupPrefixes])) { CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)prefs[k], KKDOMAIN); n++; }
+    NSDictionary *ki = [d[@"keyImages"] isKindOfClass:NSDictionary.class] ? d[@"keyImages"] : nil;
+    if (ki.count && [self coversKeyImages]) {
+        for (NSString *k in ki) {
+            if (![ki[k] isKindOfClass:NSData.class] || k.length > 12 || [k containsString:@"/"]) continue;
+            NSString *path = jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", k]);
+            if ([ki[k] writeToFile:path atomically:YES]) chmod(path.fileSystemRepresentation, 0644);
+        }
+    }
     KKCommit();
     [self reloadSpecifiers];
     [self rebuildHeader];
@@ -847,6 +873,7 @@ static UIImage *KKThumb(UIImage *src) {
     [a addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
         [self autoBackup];
         for (NSString *k in KKAllStored()) if (KKKeyMatches(k, [self backupPrefixes])) CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, KKDOMAIN);
+        if ([self coversKeyImages]) [self removeKeyImages];
         KKCommit();
         [self reloadSpecifiers];
         [self rebuildHeader];
@@ -925,7 +952,7 @@ static UIImage *KKThumb(UIImage *src) {
 - (NSString *)plistName { return @"Colors"; }
 - (NSDictionary *)meta {
     return @{@"title": @"键盘配色", @"badge": @"外观", @"name": @"键盘配色", @"onKey": @"ColorsEnabled", @"sub": @"按键、背景、阴影与描边", @"sym": @"paintpalette.fill", @"c1": @"FFB340", @"c2": @"FF7A2F", @"test": @YES, @"backup": @"配色",
-             @"keys": @[@"Colors", @"CharBg", @"CharFg", @"FuncBg", @"FuncFg", @"Shadow", @"Stroke", @"KbBg", @"Tint", @"Let"]};
+             @"keys": @[@"Colors", @"CharBg", @"CharFg", @"FuncBg", @"FuncFg", @"Shadow", @"Stroke", @"KbBg", @"Tint", @"Let", @"ColorPreset", @"ToolColorIcons", @"GlassKeys"]};
 }
 @end
 
