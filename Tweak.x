@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.65"
+#define KKVERSION @"2.10.66"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3234,7 +3234,7 @@ static UIColor *KKRandIconColor(int which) {
 // 2.10.56：系统地球 / 右下角按钮的图标比工具栏、底栏自己的图标大（IMG_3526）：按同字号的 globe 线条图标高度等比缩小，
 // 图标中心保持不动（块和复查都按图标中心对齐）
 // 2.10.62：按图片里真正有笔画的部分量高度（系统地球图片带透明留白，按图片框量会缩过头，IMG_3531）
-static CGFloat KKInkHeight(UIImage *im) {
+__attribute__((unused)) static CGFloat KKInkHeight(UIImage *im) {
     // 2.10.65：2.10.64 没生效（IMG_3542）——符号图（矢量）画进纯 alpha 位图画不出笔画，量出来是整张图高。改成先渲染成位图再扫透明度
     if (!im || im.size.height < 2 || im.size.width < 2) return 0;
     static NSMapTable *cache; if (!cache) cache = [NSMapTable weakToStrongObjectsMapTable];
@@ -3277,12 +3277,7 @@ static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
     CGFloat h = gr.size.height / cur;
     if ([v isKindOfClass:UIButton.class]) {
         UIImage *im = ((UIButton *)v).imageView.image ?: [(UIButton *)v imageForState:UIControlStateNormal];
-        if (im && im.size.height > 4) {
-            CGFloat ink = KKInkHeight(im);
-            // 图片在视图里按原尺寸显示时，笔画高 = ink；否则按框高同比例
-            CGFloat fr = (ink > 2) ? ink / im.size.height : 1;
-            h = MIN(h, im.size.height) * fr;
-        }
+        if (im && im.size.height > 4) h = MIN(h, im.size.height);
     }
     // 2.10.63：图标调到“大”时系统地球比工具栏图标小（IMG_3540）→ 也允许放大
     CGFloat sc = MIN(1.8, MAX(0.6, target / h));
@@ -3299,11 +3294,9 @@ static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRec
     if (gen != gPrefsGen || tH <= 0) {
         gen = gPrefsGen;
         UIImage *ref = KKOutlineSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular) ?: KKSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular);
-        tH = ref ? (KKInkHeight(ref) ?: ref.size.height) : 0;
-        // 2.10.64：用户要地球和复制/粘贴图标一样大（IMG_3540）：目标高度取 doc.on.doc 笔画高（圆形视觉偏大，取 0.92）
-        UIImage *doc = KKOutlineSymbol(@"doc.on.doc", KKToolGlyph(), UIImageSymbolWeightRegular);
-        CGFloat dH = doc ? (KKInkHeight(doc) ?: doc.size.height) : 0;
-        if (dH * 0.92 > tH) tH = dH * 0.92;
+        // 2.10.66：2.10.62~65 真机实测地球都只和撤销一样大（IMG_3542/3544，复制 44、地球 32）。不再量笔画，
+        // 按图片框对齐同字号地球后再放大 1.3 倍（≈复制/粘贴图标的高度，用户要和它们一样大）
+        tH = ref ? ref.size.height * 1.3 : 0;
     }
     if (tH <= 0) return;
     KKScaleOneSys(globe, dock, gR, tH);
@@ -4098,7 +4091,7 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
         } else {
             NSDictionary *st = KKKeyStyle(light, func, space, blue);
             g = st[@"g"]; fg = st[@"fg"];
-            if (colors && !func && !space && !blue) {   // 2.10.58：字母键配色
+            if (!func && !space && !blue) {   // 2.10.58：字母键配色（2.10.66：不再要求打开「启用键盘配色」，IMG_3546 三排三色没生效）
                 UIColor *lf = nil, *lc = KKLetterColor(kid, light, &lf);
                 if (lc) {
                     UIKBGradient *lg = KKKeyGradient(lc);
