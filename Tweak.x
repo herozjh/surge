@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.93"
+#define KKVERSION @"2.10.94"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3245,13 +3245,14 @@ static const void *kKKGlobeOv = &kKKGlobeOv;
 static const void *kKKMicOv = &kKKMicOv;
 static const void *kKKOvSrc = &kKKOvSrc;
 // 2.10.68：右下角系统按钮同样处理（用户：右下角那个呢）。sym 为空时用系统按钮自己的图：符号图按 1.25 倍字号重配，位图按高度放大
+static const void *kKKHideSysGlyph = &kKKHideSysGlyph;   // 2.10.94：系统按钮的图标由我们的覆盖图代替，按住时系统别再显示自己的
 static void KKSysOverlay(UIView *dock, UIView *sv, CGRect gR, const void *slot, NSString *sym) {
     if (!dock) return;
     UIImageView *ov = objc_getAssociatedObject(dock, slot);
     UIView *gv = nil;
     if (sv) gv = [sv isKindOfClass:UIButton.class] ? (UIView *)((UIButton *)sv).imageView : KKGlyphView(sv);
     BOOL show = sv && !sv.hidden && gv && !CGRectIsNull(gR) && gR.size.height > 2;
-    if (!show) { ov.hidden = YES; if (gv) gv.alpha = 1; return; }
+    if (!show) { ov.hidden = YES; if (gv) gv.alpha = 1; if (sv) objc_setAssociatedObject(sv, kKKHideSysGlyph, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); return; }
     UIImage *im = nil; CGSize sz = CGSizeZero;
     CGFloat pt = KKToolGlyph() * 1.25;
     if (sym.length) {
@@ -3290,6 +3291,7 @@ static void KKSysOverlay(UIView *dock, UIView *sv, CGRect gR, const void *slot, 
     ov.center = CGPointMake(CGRectGetMidX(gR), CGRectGetMidY(gR));
     ov.hidden = NO;
     gv.alpha = 0;
+    objc_setAssociatedObject(sv, kKKHideSysGlyph, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 static void KKGlobeOverlay(UIView *dock, UIView *globe, CGRect gR) { KKSysOverlay(dock, globe, gR, kKKGlobeOv, @"globe"); }
 static void KKMicOverlay(UIView *dock, UIView *mic, CGRect mR) { KKSysOverlay(dock, mic, mR, kKKMicOv, nil); }
@@ -3402,6 +3404,20 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     [dock bringSubviewToFront:box];
     KKScaleSysDockGlyphs(dock, globe, mic, gOn ? gR : CGRectNull, mOn ? mR : CGRectNull);
 }
+
+%group DockBtn
+// 2.10.94：长按地球时系统按钮进高亮、重新排版，把我们藏起来的系统地球又显示出来，和覆盖图重叠（IMG_3572）
+%hook UIKeyboardDockItemButton
+- (void)layoutSubviews {
+    %orig;
+    if (objc_getAssociatedObject(self, kKKHideSysGlyph)) { UIImageView *iv = ((UIButton *)self).imageView; if (iv.alpha != 0) iv.alpha = 0; }
+}
+- (void)setHighlighted:(BOOL)h {
+    %orig;
+    if (objc_getAssociatedObject(self, kKKHideSysGlyph)) { UIImageView *iv = ((UIButton *)self).imageView; if (iv.alpha != 0) iv.alpha = 0; }
+}
+%end
+%end
 
 %group Dock
 // 2.9.8「底栏位置」：整个键盘下移 = 把系统底部留白（底栏区域）缩短 DockOffset pt。
@@ -5797,6 +5813,7 @@ static void KKKeyboardDidShow(NSString *bid) {
         // SpringBoard 里（锁屏密码、Spotlight、通知回复）只要外观、滑键和底栏；顶栏 / 候选栏 / 字体这些不装
         %init(Swipe);
         %init(Dock);
+        if (objc_getClass("UIKeyboardDockItemButton")) %init(DockBtn);
         KKInstallGradientGuards();
         if (objc_getClass("UIKBGradient") && objc_getClass("UIKBColorGradient") && objc_getClass("UIKBRenderer")) %init(GradGuard);
         %init(Look);
