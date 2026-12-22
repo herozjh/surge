@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.90"
+#define KKVERSION @"2.10.91"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3957,7 +3957,10 @@ static void KKDrawGlass26(CGContextRef cx, CGRect r, UIColor *c, BOOL image) {
     BOOL dk = (0.299 * cr + 0.587 * cg + 0.114 * cbl) < 0.45;
     if (!image) {
         // 2.10.82：22% 在纯色页面上几乎看不出（IMG_3565），加深；2.10.86：深色往底色混会和底色糊成一片（IMG_3569 键 55 底 43），深色改为稍微提亮
-        UIColor *m = dk ? KKMix(c, UIColor.whiteColor, 0.08) : KKMix(c, KKBaseColor(gKBLight == 0), 0.38);
+        // 2.10.91：彩色键（多彩方案 / 单键色）不往底色混 38%，否则配色方案的底色（奶茶、樱花等）把彩色冲淡，看着像多彩没生效
+        CGFloat mx = MAX(cr, MAX(cg, cbl)), mn = MIN(cr, MIN(cg, cbl));
+        BOOL tinted = mx > 0.01 && (mx - mn) / mx > 0.12;
+        UIColor *m = tinted ? KKMix(c, UIColor.whiteColor, dk ? 0.06 : 0.0) : (dk ? KKMix(c, UIColor.whiteColor, 0.08) : KKMix(c, KKBaseColor(gKBLight == 0), 0.38));
         CGContextSetFillColorWithColor(cx, m.CGColor); CGContextFillRect(cx, r);
     }
     CGFloat rad = 8.5;
