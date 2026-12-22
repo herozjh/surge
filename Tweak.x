@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.64"
+#define KKVERSION @"2.10.65"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3235,24 +3235,36 @@ static UIColor *KKRandIconColor(int which) {
 // 图标中心保持不动（块和复查都按图标中心对齐）
 // 2.10.62：按图片里真正有笔画的部分量高度（系统地球图片带透明留白，按图片框量会缩过头，IMG_3531）
 static CGFloat KKInkHeight(UIImage *im) {
+    // 2.10.65：2.10.64 没生效（IMG_3542）——符号图（矢量）画进纯 alpha 位图画不出笔画，量出来是整张图高。改成先渲染成位图再扫透明度
     if (!im || im.size.height < 2 || im.size.width < 2) return 0;
     static NSMapTable *cache; if (!cache) cache = [NSMapTable weakToStrongObjectsMapTable];
     NSNumber *c = [cache objectForKey:im]; if (c) return c.doubleValue;
-    size_t W = (size_t)ceil(im.size.width * 2), H = (size_t)ceil(im.size.height * 2);
-    uint8_t *buf = calloc(W * H, 1);
-    CGContextRef ctx = CGBitmapContextCreate(buf, W, H, 8, W, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
-    CGFloat ink = im.size.height;
-    if (ctx) {
-        UIGraphicsPushContext(ctx);
-        CGContextTranslateCTM(ctx, 0, H); CGContextScaleCTM(ctx, 2, -2);
-        [im drawInRect:CGRectMake(0, 0, im.size.width, im.size.height)];
-        UIGraphicsPopContext();
-        long top = -1, bot = -1;
-        for (size_t y = 0; y < H; y++) { for (size_t x = 0; x < W; x++) if (buf[y * W + x] > 40) { if (top < 0) top = y; bot = y; break; } }
-        if (top >= 0) ink = (bot - top + 1) / 2.0;
-        CGContextRelease(ctx);
-    }
-    free(buf);
+    CGFloat ink = 0;
+    @try {
+        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+        fmt.scale = 2; fmt.opaque = NO;
+        UIImage *tpl = [im imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        UIImage *bm = [[[UIGraphicsImageRenderer alloc] initWithSize:im.size format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *rc) {
+            [[tpl imageWithTintColor:UIColor.blackColor renderingMode:UIImageRenderingModeAlwaysOriginal] drawInRect:CGRectMake(0, 0, im.size.width, im.size.height)];
+        }];
+        CGImageRef cg = bm.CGImage;
+        if (cg) {
+            size_t W = CGImageGetWidth(cg), H = CGImageGetHeight(cg);
+            uint8_t *buf = calloc(W * H * 4, 1);
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGContextRef ctx = CGBitmapContextCreate(buf, W, H, 8, W * 4, cs, kCGImageAlphaPremultipliedLast);
+            CGColorSpaceRelease(cs);
+            if (ctx) {
+                CGContextDrawImage(ctx, CGRectMake(0, 0, W, H), cg);
+                long top = -1, bot = -1;
+                for (size_t y = 0; y < H; y++) { for (size_t x = 0; x < W; x++) if (buf[(y * W + x) * 4 + 3] > 40) { if (top < 0) top = y; bot = y; break; } }
+                if (top >= 0) ink = (bot - top + 1) * im.size.height / (CGFloat)H;
+                CGContextRelease(ctx);
+            }
+            free(buf);
+        }
+    } @catch (NSException *e) {}
+    if (ink <= 0) ink = im.size.height;
     [cache setObject:@(ink) forKey:im];
     return ink;
 }

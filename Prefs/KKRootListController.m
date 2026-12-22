@@ -992,6 +992,13 @@ static UIImage *KKThumb(UIImage *src) {
     }
 }
 - (void)kkColorChanged {
+    // 2.10.65：在键盘图上设了字母色，就自动把「字母键配色」切到逐个自定义、打开自定义配色（否则设了不生效）
+    BOOL any = NO;
+    for (char ch = 'A'; ch <= 'Z'; ch++) if (KKGet([NSString stringWithFormat:@"Let%c", ch])) { any = YES; break; }
+    if (any && _kb.window) {
+        if ([KKGet(@"LetterScheme") integerValue] != 7) KKSet(@"LetterScheme", @7);
+        if (![KKGet(@"ColorsEnabled") boolValue]) KKSet(@"ColorsEnabled", @YES);
+    }
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     _kb.backgroundColor = dark ? [UIColor colorWithWhite:0.17 alpha:1] : [UIColor colorWithRed:0.82 green:0.83 blue:0.86 alpha:1];
     UIColor *def = KKHex(KKGet(dark ? @"CharBgD" : @"CharBgL")) ?: (dark ? [UIColor colorWithWhite:0.42 alpha:1] : UIColor.whiteColor);
