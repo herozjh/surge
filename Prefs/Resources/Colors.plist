@@ -147,10 +147,6 @@
 			<string>KKListItemsController</string>
 			<key>key</key>
 			<string>LetterScheme</string>
-			<key>kkColor</key>
-			<string>FF2D55</string>
-			<key>kkSymbol</key>
-			<string>textformat.abc</string>
 			<key>label</key>
 			<string>字母键配色</string>
 			<key>validTitles</key>
@@ -181,12 +177,8 @@
 			<string>openLetters</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
-			<key>kkColor</key>
-			<string>FF2D55</string>
 			<key>kkNav</key>
 			<true/>
-			<key>kkSymbol</key>
-			<string>character.cursor.ibeam</string>
 			<key>label</key>
 			<string>逐个按键颜色/图片</string>
 		</dict>

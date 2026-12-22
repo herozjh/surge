@@ -17,7 +17,10 @@ def sw(k,l,d,sym,col,refresh=False):
     x={'cell':'PSSwitchCell','key':k,'label':l,'default':d,'defaults':D,'kkSymbol':sym,'kkColor':col}
     if refresh: x['kkRefresh']=True
     items.append(x)
-def lst(k,l,titles,values,d,sym,col): items.append({'cell':'PSLinkListCell','detail':'KKListItemsController','key':k,'label':l,'default':d,'validTitles':titles,'validValues':values,'defaults':D,'kkSymbol':sym,'kkColor':col})
+def lst(k,l,titles,values,d,sym,col):
+    x={'cell':'PSLinkListCell','detail':'KKListItemsController','key':k,'label':l,'default':d,'validTitles':titles,'validValues':values,'defaults':D}
+    if sym: x['kkSymbol']=sym; x['kkColor']=col
+    items.append(x)
 def seg(k,titles,values,d): items.append({'cell':'PSSegmentCell','key':k,'default':d,'validTitles':titles,'validValues':values,'defaults':D})
 def label(l,sym,col): items.append({'cell':'PSStaticTextCell','label':l,'kkSymbol':sym,'kkColor':col})
 def txt(k,l,d='',ph='',secure=False):
@@ -29,7 +32,10 @@ def sld(k,l,mn,mx,d,sym=None,col=None):
     if sym: x['kkSymbol']=sym; x['kkColor']=col
     items.append(x)
     items.append({'cell':'PSSliderCell','key':k,'min':mn,'max':mx,'default':d,'showValue':True,'defaults':D})
-def nav(l,a,sym,col): items.append({'cell':'PSButtonCell','label':l,'action':a,'kkNav':True,'kkSymbol':sym,'kkColor':col})
+def nav(l,a,sym,col):
+    x={'cell':'PSButtonCell','label':l,'action':a,'kkNav':True}
+    if sym: x['kkSymbol']=sym; x['kkColor']=col
+    items.append(x)
 def module(l,a,key,sym,col): items.append({'cell':'PSButtonCell','label':l,'action':a,'kkModule':key,'kkSymbol':sym,'kkColor':col})
 def btn(l,a,sym,col,danger=False):
     x={'cell':'PSButtonCell','label':l,'action':a,'kkSymbol':sym,'kkColor':col}
@@ -165,8 +171,8 @@ sw('ToolColorIcons','工具栏彩色图标',False,'paintbrush.pointed.fill','34C
 g('字符键')
 color('底色（浅色）','CharBgL'); color('底色（深色）','CharBgD'); color('文字颜色（浅色）','CharFgL'); color('文字颜色（深色）','CharFgD')
 g('字母键')
-lst('LetterScheme','字母键配色',['关闭','彩虹','马卡龙','三排三色','渐变','元音高亮','复古打字机','逐个自定义'],[0,1,2,3,4,5,6,7],0,'textformat.abc','FF2D55')
-nav('逐个按键颜色/图片','openLetters','character.cursor.ibeam','FF2D55')
+lst('LetterScheme','字母键配色',['关闭','彩虹','马卡龙','三排三色','渐变','元音高亮','复古打字机','逐个自定义'],[0,1,2,3,4,5,6,7],0,None,None)
+nav('逐个按键颜色/图片','openLetters',None,None)
 g('功能键')
 color('底色（浅色）','FuncBgL'); color('底色（深色）','FuncBgD'); color('文字颜色（浅色）','FuncFgL'); color('文字颜色（深色）','FuncFgD')
 g('键盘背景')

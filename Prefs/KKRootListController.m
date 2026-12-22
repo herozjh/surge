@@ -656,6 +656,7 @@ static UIImage *KKThumb(UIImage *src) {
     @try { sp = [self specifierAtIndex:[self indexForIndexPath:ip]]; } @catch (NSException *e) {}
     NSString *sym = [sp propertyForKey:@"kkSymbol"];
     if (sym) c.imageView.image = KKCellIcon(sym, KKHex([sp propertyForKey:@"kkColor"]) ?: KKAccent);
+    else if (![sp propertyForKey:@"kkColorKey"]) c.imageView.image = nil;   // 2.10.76：无图标的行（复用的 cell 别留上一个图标）
     if ([c respondsToSelector:NSSelectorFromString(@"control")]) {
         id ctl = nil; @try { ctl = [c valueForKey:@"control"]; } @catch (NSException *e) {}
         if ([ctl isKindOfClass:UISwitch.class]) ((UISwitch *)ctl).onTintColor = KKAccent;
