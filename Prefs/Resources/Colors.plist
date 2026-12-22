@@ -134,7 +134,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>字母键</string>
+			<string>多彩按键</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -148,7 +148,7 @@
 			<key>key</key>
 			<string>LetterScheme</string>
 			<key>label</key>
-			<string>字母键配色</string>
+			<string>多彩方案</string>
 			<key>validTitles</key>
 			<array>
 				<string>关闭</string>
