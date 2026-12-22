@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.96"
+#define KKVERSION @"2.10.97"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4325,7 +4325,7 @@ static UIKBGradient *KKPopupGradient(UIColor *c) {
     [cache setObject:g forKey:k];   // 不打 kKKFaceKey：气泡形状不是圆角矩形，不画玻璃边
     return g;
 }
-static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key) {
+static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (gPicTheme || KKExtKB() || !gTraitLock) return;   // 2.10.90：开关去掉，一直生效
     @synchronized (gTraitLock) {
     @try {
@@ -4336,6 +4336,7 @@ static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBT
         UIColor *avg = nil; NSString *itag = nil;
         if (KKSingleKeyImage(kid, &avg, &itag) && avg) c = avg;
         if (!c) c = KKLetterColor(kid.lowercaseString, light, &fgc);
+        if (!c) { NSString *st = nil; if (KKSchemeKeyImage([KKP(@"LetterScheme") integerValue], kid, key, kp, light, &avg, &st) && avg) c = avg; }   // 2.10.97：图片方案取这个键图的主色
         if (!c) return;
         CGFloat r = 0, g = 0, b = 0, a = 1; [KKOpaque(c) getRed:&r green:&g blue:&b alpha:&a];
         CGFloat lum = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -4358,7 +4359,7 @@ static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBT
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
     if (![t isKindOfClass:%c(UIKBRenderTraits)]) return;
-    if (KKIsVariantTraits(t)) { KKColorVariantPopup(f, t, key); return; }   // 长按变体弹窗：2.10.89 起只改气泡底色
+    if (KKIsVariantTraits(t)) { KKColorVariantPopup(f, t, key, kp); return; }   // 长按变体弹窗：2.10.89 起只改气泡底色
     if (!gTraitLock) return;
     @synchronized (gTraitLock) {
     @try {
@@ -5891,7 +5892,7 @@ static void KKDiagDump(NSString *bid) {
             [d appendFormat:@"\n%@时间线(%lu):\n", gExtKB ? @"[切第三方后] " : @"", (unsigned long)gDiagTL.count];
             if (gDiagTL.count) { [d appendString:[gDiagTL componentsJoinedByString:@"\n"]]; gDiagTLDone = YES; }
             if (gUnsandboxed) [d writeToFile:jbroot(@"/Library/KeyKit/diag.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
-            else if (CFAbsoluteTimeGetCurrent() - gSwDiagAt > 5) UIPasteboard.generalPasteboard.string = d;   // 2.10.34：别盖掉切换诊断
+            // 2.10.97：不再自动写剪贴板（切讯飞时会盖掉用户剪贴板，用户以为是新诊断）
         } @catch (NSException *e) {}
     });
 }
@@ -6047,7 +6048,7 @@ static void KKKeyboardDidShow(NSString *bid) {
             {   // 2.9.72：系统→第三方切换诊断（信息 / Safari / Reynard，每次启动一次）
                 static BOOL swDone;
                 BOOL okApp = [bid isEqualToString:@"com.apple.MobileSMS"] || [bid isEqualToString:@"com.apple.mobilesafari"] || [bid.lowercaseString hasSuffix:@"minh-ton.reynard"];
-                if (gExtKB && okApp && !swDone && gDiagT0 > 0) { swDone = YES; gDiagForce = 1.5; }
+                if (NO && gExtKB && okApp && !swDone && gDiagT0 > 0) { swDone = YES; gDiagForce = 1.5; }   // 2.10.97：切换诊断关掉
             }
             KKDiagDump(bid);   // 2.9.47：切换输入法后也写一次诊断
         }];
