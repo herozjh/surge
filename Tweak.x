@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.81"
+#define KKVERSION @"2.10.82"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1430,7 +1430,7 @@ static NSArray *KKPillColors(void) {
         // iOS 26：工具栏按钮和按键同色（默认白 / 深色 #3E3E40）；功能键选「灰色」时用灰
         UIColor *bb = dk ? (fd ?: (s26 ? KKRGB(grey ? 0x2C2C2E : 0x3E3E40) : [UIColor colorWithRed:0.36 green:0.36 blue:0.37 alpha:0.92]))
                          : (fl ?: (s26 ? KKRGB(grey ? 0xAEB3BD : 0xFFFFFF) : [UIColor colorWithRed:0.67 green:0.69 blue:0.73 alpha:0.92]));
-        if (KKB(@"GlassKeys") && !gPicTheme && !KKExtKB()) bb = KKMix(KKOpaque(bb), KKBaseColor(dk), 0.22);   // 2.10.81：和按键一样的假透明
+        if (KKB(@"GlassKeys") && !gPicTheme && !KKExtKB()) bb = KKMix(KKOpaque(bb), KKBaseColor(dk), 0.38);   // 2.10.81：和按键一样的假透明
         return bb;
     }];
     UIColor *fg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -4025,13 +4025,13 @@ static void KKDrawGlass26(CGContextRef cx, CGRect r, UIColor *c, BOOL image) {
     CGFloat cr = 1, cg = 1, cbl = 1, ca = 1; [c getRed:&cr green:&cg blue:&cbl alpha:&ca];
     BOOL dk = (0.299 * cr + 0.587 * cg + 0.114 * cbl) < 0.45;
     if (!image) {
-        UIColor *m = KKMix(c, KKBaseColor(gKBLight == 0), 0.22);
+        UIColor *m = KKMix(c, KKBaseColor(gKBLight == 0), 0.38);   // 2.10.82：22% 在纯色页面上几乎看不出（IMG_3565），加深
         CGContextSetFillColorWithColor(cx, m.CGColor); CGContextFillRect(cx, r);
     }
     CGFloat rad = 8.5;
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     // 顶部柔光
-    CGFloat g0 = dk ? 0.10 : 0.30;
+    CGFloat g0 = dk ? 0.14 : 0.75;
     CGFloat c1[8] = {1, 1, 1, g0, 1, 1, 1, 0}, l1[2] = {0, 1};
     CGGradientRef hg = CGGradientCreateWithColorComponents(cs, c1, l1, 2);
     if (hg) {
@@ -4054,6 +4054,23 @@ static void KKDrawGlass26(CGContextRef cx, CGRect r, UIColor *c, BOOL image) {
         CGPathRelease(rp);
     }
     if (eg) CGGradientRelease(eg);
+    // 2.10.82：外圈一条极淡的暗边，下半更明显（玻璃厚度感），白键在浅底上才看得出轮廓
+    if (r.size.width > 6 && r.size.height > 6) {
+        CGPathRef op = CGPathCreateWithRoundedRect(CGRectInset(r, 0.25, 0.25), rad, rad, NULL);
+        CGColorSpaceRef cs2 = CGColorSpaceCreateDeviceRGB();
+        CGFloat d0 = dk ? 0.0 : 0.04, d1 = dk ? 0.25 : 0.16;
+        CGFloat c3[8] = {0, 0, 0, d0, 0, 0, 0, d1}, l3[2] = {0.4, 1};
+        CGGradientRef dg = CGGradientCreateWithColorComponents(cs2, c3, l3, 2);
+        CGColorSpaceRelease(cs2);
+        if (dg) {
+            CGContextSaveGState(cx);
+            CGContextAddPath(cx, op); CGContextSetLineWidth(cx, 1.0); CGContextReplacePathWithStrokedPath(cx); CGContextClip(cx);
+            CGContextDrawLinearGradient(cx, dg, CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r)), CGPointMake(CGRectGetMidX(r), CGRectGetMaxY(r)), kCGGradientDrawsBeforeStartLocation);
+            CGContextRestoreGState(cx);
+            CGGradientRelease(dg);
+        }
+        CGPathRelease(op);
+    }
 }
 // 2.10.25：Liquid Glass（用户按预览图 C 选定）：键下底图外扩一圈压进键里（透镜折射）+ 微糊（缩小再放大，不用 CoreImage），
 // 白玻璃层、内发光一圈、上亮下弱的镜面边；无暗边、无阴影
