@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.61"
+#define KKVERSION @"2.10.62"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3233,6 +3233,29 @@ static UIColor *KKRandIconColor(int which) {
 }
 // 2.10.56：系统地球 / 右下角按钮的图标比工具栏、底栏自己的图标大（IMG_3526）：按同字号的 globe 线条图标高度等比缩小，
 // 图标中心保持不动（块和复查都按图标中心对齐）
+// 2.10.62：按图片里真正有笔画的部分量高度（系统地球图片带透明留白，按图片框量会缩过头，IMG_3531）
+static CGFloat KKInkHeight(UIImage *im) {
+    if (!im || im.size.height < 2 || im.size.width < 2) return 0;
+    static NSMapTable *cache; if (!cache) cache = [NSMapTable weakToStrongObjectsMapTable];
+    NSNumber *c = [cache objectForKey:im]; if (c) return c.doubleValue;
+    size_t W = (size_t)ceil(im.size.width * 2), H = (size_t)ceil(im.size.height * 2);
+    uint8_t *buf = calloc(W * H, 1);
+    CGContextRef ctx = CGBitmapContextCreate(buf, W, H, 8, W, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
+    CGFloat ink = im.size.height;
+    if (ctx) {
+        UIGraphicsPushContext(ctx);
+        CGContextTranslateCTM(ctx, 0, H); CGContextScaleCTM(ctx, 2, -2);
+        [im drawInRect:CGRectMake(0, 0, im.size.width, im.size.height)];
+        UIGraphicsPopContext();
+        long top = -1, bot = -1;
+        for (size_t y = 0; y < H; y++) { for (size_t x = 0; x < W; x++) if (buf[y * W + x] > 40) { if (top < 0) top = y; bot = y; break; } }
+        if (top >= 0) ink = (bot - top + 1) / 2.0;
+        CGContextRelease(ctx);
+    }
+    free(buf);
+    [cache setObject:@(ink) forKey:im];
+    return ink;
+}
 static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
     if (!v || CGRectIsNull(gr) || gr.size.height < 4 || target <= 0) return;
     // 2.10.61：地球/听写缩得太小（IMG_3529）：① 量到的是已经缩过的框，再按它算会越缩越小；
@@ -3242,7 +3265,12 @@ static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
     CGFloat h = gr.size.height / cur;
     if ([v isKindOfClass:UIButton.class]) {
         UIImage *im = ((UIButton *)v).imageView.image ?: [(UIButton *)v imageForState:UIControlStateNormal];
-        if (im && im.size.height > 4) h = MIN(h, im.size.height);
+        if (im && im.size.height > 4) {
+            CGFloat ink = KKInkHeight(im);
+            // 图片在视图里按原尺寸显示时，笔画高 = ink；否则按框高同比例
+            CGFloat fr = (ink > 2) ? ink / im.size.height : 1;
+            h = MIN(h, im.size.height) * fr;
+        }
     }
     CGFloat sc = MIN(1, MAX(0.6, target / h));
     if (sc > 0.98) { v.transform = CGAffineTransformIdentity; return; }
@@ -3258,7 +3286,7 @@ static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRec
     if (gen != gPrefsGen || tH <= 0) {
         gen = gPrefsGen;
         UIImage *ref = KKOutlineSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular) ?: KKSymbol(@"globe", KKToolGlyph(), UIImageSymbolWeightRegular);
-        tH = ref ? ref.size.height : 0;
+        tH = ref ? (KKInkHeight(ref) ?: ref.size.height) : 0;
     }
     if (tH <= 0) return;
     KKScaleOneSys(globe, dock, gR, tH);
