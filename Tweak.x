@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.92"
+#define KKVERSION @"2.10.93"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -5241,8 +5241,23 @@ static void KKSettle(double secs) {
         for (UIView *v in gBackdrops.allObjects) [v setNeedsLayout];
     });
 }
+// 2.10.93：长按地球弹出的输入法列表（UIInputSwitcherView）里也有 UIKBInputBackdropView，被当成键盘背景铺了方案底色（IMG_3572）
+static BOOL KKInSwitcherMenu(UIView *v) {
+    Class sw = objc_getClass("UIInputSwitcherView");
+    for (UIView *p = v.superview; p; p = p.superview) {
+        if (sw && [p isKindOfClass:sw]) return YES;
+        NSString *n = NSStringFromClass(p.class);
+        if ([n containsString:@"Switcher"] || [n containsString:@"KeyboardMenu"]) return YES;
+    }
+    return NO;
+}
 static void KKLayoutBackdrop(UIView *bdv) {
     UIView *panel = objc_getAssociatedObject(bdv, kKKPanelKey);
+    if (KKInSwitcherMenu(bdv)) {
+        if (panel) { [panel removeFromSuperview]; objc_setAssociatedObject(bdv, kKKPanelKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        for (UIView *v in bdv.subviews) if (v.alpha != 1) v.alpha = 1;
+        return;
+    }
     // 2.9.66：每块背景一开始就登记。候选栏宿主级系统背景（0,476 390x77）以前总在下面提前返回、从没进 gBackdrops，
     // 冷启动它先排版（那时面板还没铺上来 → 不藏），之后主键盘想顺手藏它也找不到 → 一直不透明、方方正正盖住圆角（diag 证实 a=1）
     if (!gBackdrops) gBackdrops = [NSHashTable weakObjectsHashTable];
