@@ -94,7 +94,7 @@
 			<key>kkColor</key>
 			<string>FF9F0A</string>
 			<key>kkSymbol</key>
-			<string>square.resize</string>
+			<string>arrow.up.left.and.arrow.down.right</string>
 			<key>label</key>
 			<string>图标大小</string>
 			<key>validTitles</key>
