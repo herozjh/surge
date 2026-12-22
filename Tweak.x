@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.98"
+#define KKVERSION @"2.10.99"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4377,6 +4377,7 @@ static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBT
     @try {
         BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
         NSString *kid = KKKeyID(key);
+        if (![kid isKindOfClass:NSString.class] || !kid.length) kid = [key respondsToSelector:@selector(name)] ? key.name : nil;   // 2.10.99：九宫格标点键等没有键名的也铺图
         if (![kid isKindOfClass:NSString.class] || !kid.length) return;
         UIKBGradient *pig = KKPopupImageGradient([KKP(@"LetterScheme") integerValue], kid, key, kp, light);   // 2.10.98
         if (pig) {
