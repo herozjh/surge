@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.89"
+#define KKVERSION @"2.10.90"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -4202,7 +4202,7 @@ static UIKBGradient *KKPopupGradient(UIColor *c) {
     return g;
 }
 static void KKColorVariantPopup(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key) {
-    if (!KKB(@"VariantColor") || gPicTheme || KKExtKB() || !gTraitLock) return;
+    if (gPicTheme || KKExtKB() || !gTraitLock) return;   // 2.10.90：开关去掉，一直生效
     @synchronized (gTraitLock) {
     @try {
         BOOL light = [f respondsToSelector:@selector(renderConfig)] ? f.renderConfig.lightKeyboard : YES;
