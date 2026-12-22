@@ -188,7 +188,7 @@
 			<key>kkSymbol</key>
 			<string>character.cursor.ibeam</string>
 			<key>label</key>
-			<string>逐个字母颜色</string>
+			<string>逐个按键颜色/图片</string>
 		</dict>
 		<dict>
 			<key>cell</key>

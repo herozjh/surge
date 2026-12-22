@@ -943,24 +943,26 @@ static UIImage *KKThumb(UIImage *src) {
 - (void)viewDidLoad { [super viewDidLoad]; self.title = @"布局设置"; }
 @end
 
-@interface KKLettersPage : KKPage
+@interface KKLettersPage : KKPage <PHPickerViewControllerDelegate>
 @end
 @implementation KKLettersPage {
     NSMutableArray<UIButton *> *_keys;
     UIView *_kb;
+    NSString *_imgKey;
 }
 - (NSString *)plistName { return @"Letters"; }
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"逐个字母颜色";
+    self.title = @"逐个按键颜色";
     _keys = [NSMutableArray array];
     _kb = [UIView new];
-    for (NSString *row in @[@"QWERTYUIOP", @"ASDFGHJKL", @"ZXCVBNM"])
+    for (NSString *row in @[@"1234567890", @"QWERTYUIOP", @"ASDFGHJKL", @"ZXCVBNM"])
         for (NSUInteger i = 0; i < row.length; i++) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
             [b setTitle:[row substringWithRange:NSMakeRange(i, 1)] forState:UIControlStateNormal];
             b.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightRegular];
             b.layer.cornerRadius = 6;
+            b.clipsToBounds = NO;
             b.layer.shadowColor = UIColor.blackColor.CGColor; b.layer.shadowOpacity = 0.25;
             b.layer.shadowOffset = CGSizeMake(0, 1); b.layer.shadowRadius = 0;
             [b addTarget:self action:@selector(kkTapKey:) forControlEvents:UIControlEventTouchUpInside];
@@ -976,10 +978,10 @@ static UIImage *KKThumb(UIImage *src) {
     CGFloat W = t.bounds.size.width; if (W < 100) W = UIScreen.mainScreen.bounds.size.width;
     CGFloat pad = 16, inset = 4, gap = 6, rowGap = 11;
     CGFloat kw = (W - 2 * pad - 2 * inset - 9 * gap) / 10, kh = kw * 1.36;
-    CGFloat H = 3 * kh + 2 * rowGap + 2 * 8;
+    CGFloat H = 4 * kh + 3 * rowGap + 2 * 8;
     _kb.frame = CGRectMake(pad, 12, W - 2 * pad, H);
-    NSArray *rows = @[@10, @9, @7]; NSUInteger k = 0;
-    for (NSUInteger r = 0; r < 3; r++) {
+    NSArray *rows = @[@10, @10, @9, @7]; NSUInteger k = 0;
+    for (NSUInteger r = 0; r < 4; r++) {
         NSUInteger n = [rows[r] unsignedIntegerValue];
         CGFloat rw = n * kw + (n - 1) * gap, x = (_kb.bounds.size.width - rw) / 2;
         for (NSUInteger i = 0; i < n; i++, k++) _keys[k].frame = CGRectMake(x + i * (kw + gap), 8 + r * (kh + rowGap), kw, kh);
@@ -994,7 +996,8 @@ static UIImage *KKThumb(UIImage *src) {
 - (void)kkColorChanged {
     // 2.10.65：在键盘图上设了字母色，就自动把「字母键配色」切到逐个自定义、打开自定义配色（否则设了不生效）
     BOOL any = NO;
-    for (char ch = 'A'; ch <= 'Z'; ch++) if (KKGet([NSString stringWithFormat:@"Let%c", ch])) { any = YES; break; }
+    for (UIButton *b in _keys) { NSString *ch = [b titleForState:UIControlStateNormal];
+        if (KKGet([@"Let" stringByAppendingString:ch]) || [KKGet([@"LetImg" stringByAppendingString:ch]) longLongValue] > 0) { any = YES; break; } }
     if (any && _kb.window) {
         if ([KKGet(@"LetterScheme") integerValue] != 7) KKSet(@"LetterScheme", @7);
         if (![KKGet(@"ColorsEnabled") boolValue]) KKSet(@"ColorsEnabled", @YES);
@@ -1011,14 +1014,87 @@ static UIImage *KKThumb(UIImage *src) {
         BOOL light = (0.299 * r + 0.587 * g + 0.114 * bl) > 0.6 || a < 0.4;
         [b setTitleColor:(light ? (dark && !c ? UIColor.whiteColor : UIColor.blackColor) : UIColor.whiteColor) forState:UIControlStateNormal];
         b.layer.borderWidth = c ? 0 : 0;
+        // 2.10.74：设了图片的键显示图片缩略
+        UIImageView *iv = (UIImageView *)[b viewWithTag:7401];
+        UIImage *img = [KKGet([@"LetImg" stringByAppendingString:ch]) longLongValue] > 0 ? [UIImage imageWithContentsOfFile:jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", ch])] : nil;
+        if (img) {
+            if (!iv) { iv = [UIImageView new]; iv.tag = 7401; iv.contentMode = UIViewContentModeScaleAspectFill; iv.clipsToBounds = YES; iv.layer.cornerRadius = 6; iv.userInteractionEnabled = NO; [b insertSubview:iv atIndex:0]; }
+            iv.frame = b.bounds; iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; iv.image = img;
+            unsigned char px[4] = {0}; CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+            CGContextRef bc = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast); CGColorSpaceRelease(cs);
+            if (bc && img.CGImage) { CGContextDrawImage(bc, CGRectMake(0, 0, 1, 1), img.CGImage); CGContextRelease(bc); } else if (bc) CGContextRelease(bc);
+            BOOL lt = (0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2]) / 255.0 > 0.6;
+            [b setTitleColor:(lt ? UIColor.blackColor : UIColor.whiteColor) forState:UIControlStateNormal];
+            [b bringSubviewToFront:b.titleLabel];
+        } else [iv removeFromSuperview];
     }
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)p { [super traitCollectionDidChange:p]; [self kkColorChanged]; }
 - (void)kkTapKey:(UIButton *)b {
     NSString *ch = [b titleForState:UIControlStateNormal];
-    PSSpecifier *sp = [PSSpecifier preferenceSpecifierNamed:[NSString stringWithFormat:@"字母 %@", ch] target:self set:nil get:nil detail:nil cell:PSButtonCell edit:nil];
-    [sp setProperty:[@"Let" stringByAppendingString:ch] forKey:@"kkColorKey"];
-    [self pickColor:sp];
+    BOOL digit = [ch characterAtIndex:0] >= '0' && [ch characterAtIndex:0] <= '9';
+    NSString *name = [NSString stringWithFormat:@"%@ %@", digit ? @"数字" : @"字母", ch];
+    BOOL hasImg = [KKGet([@"LetImg" stringByAppendingString:ch]) longLongValue] > 0;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) ws = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"设置颜色" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        PSSpecifier *sp = [PSSpecifier preferenceSpecifierNamed:name target:ws set:nil get:nil detail:nil cell:PSButtonCell edit:nil];
+        [sp setProperty:[@"Let" stringByAppendingString:ch] forKey:@"kkColorKey"];
+        [ws pickColor:sp];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:hasImg ? @"更换图片" : @"设置图片" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [ws kkPickImageFor:ch]; }]];
+    if (hasImg) [a addAction:[UIAlertAction actionWithTitle:@"删除图片" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        [[NSFileManager defaultManager] removeItemAtPath:jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", ch]) error:nil];
+        KKSet([@"LetImg" stringByAppendingString:ch], @0);
+        [ws kkColorChanged];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = b; a.popoverPresentationController.sourceRect = b.bounds;
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)kkPickImageFor:(NSString *)ch {
+    _imgKey = ch;
+    PHPickerConfiguration *cfg = [PHPickerConfiguration new];
+    cfg.filter = [PHPickerFilter imagesFilter];
+    cfg.selectionLimit = 1;
+    PHPickerViewController *pk = [[PHPickerViewController alloc] initWithConfiguration:cfg];
+    pk.delegate = self;
+    [self presentViewController:pk animated:YES completion:nil];
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    NSString *ch = _imgKey; if (!ch) return;
+    NSItemProvider *ip = results.firstObject.itemProvider;
+    if (![ip canLoadObjectOfClass:UIImage.class]) return;
+    __weak typeof(self) ws = self;
+    [ip loadObjectOfClass:UIImage.class completionHandler:^(id<NSItemProviderReading> obj, NSError *err) {
+        UIImage *img = [(NSObject *)obj isKindOfClass:UIImage.class] ? (UIImage *)obj : nil;
+        if (!img) return;
+        // 键很小：居中裁成键的比例（约 3:4）、最长边 240 像素，存 JPEG
+        CGFloat iw = img.size.width, ih = img.size.height; if (iw < 1 || ih < 1) return;
+        CGFloat ratio = 0.74, cw = iw, chh = iw / ratio;
+        if (chh > ih) { chh = ih; cw = ih * ratio; }
+        CGSize sz = CGSizeMake(round(240 * ratio), 240);
+        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat]; fmt.scale = 1; fmt.opaque = YES;
+        UIImage *out = [[[UIGraphicsImageRenderer alloc] initWithSize:sz format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+            CGFloat s0 = sz.width / cw;
+            [img drawInRect:CGRectMake(-(iw - cw) / 2 * s0, -(ih - chh) / 2 * s0, iw * s0, ih * s0)];
+        }];
+        NSData *jpg = UIImageJPEGRepresentation(out, 0.9);
+        NSString *path = jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", ch]);
+        BOOL ok = jpg && [jpg writeToFile:path atomically:YES];
+        if (ok) chmod(path.fileSystemRepresentation, 0644);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!ok) {
+                UIAlertController *a = [UIAlertController alertControllerWithTitle:@"保存失败" message:@"无法写入图片文件。" preferredStyle:UIAlertControllerStyleAlert];
+                [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+                [ws presentViewController:a animated:YES completion:nil];
+                return;
+            }
+            KKSet([@"LetImg" stringByAppendingString:ch], @((long long)([NSDate date].timeIntervalSince1970 * 1000)));
+            [ws kkColorChanged];
+        });
+    }];
 }
 @end
 

@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.73"
+#define KKVERSION @"2.10.74"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -144,6 +144,15 @@ static int gKBLight = -1;      // 键盘渲染看到的浅/深色外观（1 浅 
 static BOOL gPicCustomDark;    // 自定义背景图算出来的深浅
 static NSObject *gPicLock;
 static unsigned long long KKHash64(NSString *str);
+// 2.10.74：逐个自定义的单键：26 字母 + 数字 0-9（设置键名 Let<键> / 图片 LetImg<键>）
+static NSArray<NSString *> *KKSingleKeyNames(void) {
+    static NSArray *a; static dispatch_once_t o;
+    dispatch_once(&o, ^{ NSMutableArray *m = [NSMutableArray array];
+        for (char ch = 'A'; ch <= 'Z'; ch++) [m addObject:[NSString stringWithFormat:@"%c", ch]];
+        for (char ch = '0'; ch <= '9'; ch++) [m addObject:[NSString stringWithFormat:@"%c", ch]];
+        a = m; });
+    return a;
+}
 static void KKFD(NSString *k);
 static void KKFDGrid(UIView *v);
 static void KKFDRedump(void);
@@ -223,7 +232,7 @@ static void KKLoadPrefs(void) {
     for (NSString *k in @[@"ColorPreset", @"ToolColorIcons", @"Enabled", @"SafeMode", @"Style26", @"Glass", @"Theme", @"FuncKeyColor", @"KeyTranslucent", @"Style26Blur", @"BgOpacity", @"BgBlur", @"BgStamp", @"KeyRound", @"TextureKeys", @"ColorsEnabled", @"CharBgL", @"CharBgD", @"CharFgL", @"CharFgD", @"FuncBgL", @"FuncBgD", @"FuncFgL", @"FuncFgD",
                           @"ShadowMode", @"ShadowColL", @"ShadowColD", @"ShadowH", @"StrokeW", @"StrokeColL", @"StrokeColD", @"KbBgL", @"KbBgD", @"LetterScheme"])
         [sig appendFormat:@"%@;", m[k] ?: @""];
-    for (char ch = 'A'; ch <= 'Z'; ch++) [sig appendFormat:@"%@;", m[[NSString stringWithFormat:@"Let%c", ch]] ?: @""];   // 2.10.58 逐个字母颜色
+    for (NSString *ch in KKSingleKeyNames()) [sig appendFormat:@"%@;%@;", m[[@"Let" stringByAppendingString:ch]] ?: @"", m[[@"LetImg" stringByAppendingString:ch]] ?: @""];   // 2.10.58 逐个字母颜色；2.10.74 数字键 + 单键图片
     // 2.10.15：带上版本号（换绘制方式后系统磁盘键盘缓存里还是旧灰图，2.10.14 诊断：我们已自己填色但画面不变），
     // 并用 FNV 代替 -hash（长字符串的 -hash 只看头中尾各一段，中间的设置变了可能不失效）
     [sig appendString:KKVERSION];
@@ -4064,6 +4073,7 @@ static UIColor *KKLetterColor(NSString *kid, BOOL light, UIColor **fgOut) {
     NSInteger sc = [KKP(@"LetterScheme") integerValue];   // 2.10.70：存的是数字，KKS 只认字符串 → 一直读成 0，字母配色从没生效
     if (sc <= 0 || kid.length != 1) return nil;
     unichar ch = [kid characterAtIndex:0];
+    if (sc == 7 && ch >= '0' && ch <= '9') return KKSchemeColorAt(7, kid, 0, 0, light, fgOut);   // 2.10.74：数字键逐个自定义
     if (ch < 'a' || ch > 'z') return nil;
     static NSDictionary *pos;
     if (!pos) {
@@ -4111,7 +4121,7 @@ static UIColor *KKSchemeColorAt(NSInteger sc, NSString *kid, CGFloat x, CGFloat 
         case 4: { CGFloat t = MIN(1, MAX(0, (x / 9.5 + y / 2.0) / 2.0)); c = KKMix(KKHexColor(@"6A9BF4"), KKHexColor(@"D27BE0"), t); break; }   // 渐变：左上蓝 → 右下紫
         case 5: if ([@"aeiou" rangeOfString:kid].location != NSNotFound) c = KKHexColor(@"FFB067"); break;   // 元音高亮
         case 6: c = KKHexColor([@"etaon" rangeOfString:kid].location != NSNotFound ? @"E6D5AE" : @"F4EBD6"); fg = KKHexColor(@"4A3426"); break;   // 复古打字机
-        case 7: c = KKHexColor(KKS([NSString stringWithFormat:@"Let%c", (char)(ch - 32)])); break;   // 逐个自定义
+        case 7: c = KKHexColor(KKS([NSString stringWithFormat:@"Let%c", (char)((ch >= 'a' && ch <= 'z') ? ch - 32 : ch)])); break;   // 逐个自定义（2.10.74 含数字）
     }
     if (!c) return nil;
     if (!light) { c = KKMix(c, UIColor.blackColor, 0.48); if (sc == 6) fg = KKHexColor(@"F1E6D2"); }
@@ -4121,6 +4131,51 @@ static UIColor *KKSchemeColorAt(NSInteger sc, NSString *kid, CGFloat x, CGFloat 
     }
     if (fgOut) *fgOut = fg;
     return c;
+}
+// 2.10.74：单键配图（逐个自定义时，字母 / 数字键用用户选的图片当底）。图片在 jbroot /Library/KeyKit/keyimg-<键>.jpg，设置页写、App 读
+static const void *kKKImgKey = &kKKImgKey;
+static UIImage *KKSingleKeyImage(NSString *kid, UIColor **avgOut, NSString **tagOut) {
+    if ([KKP(@"LetterScheme") integerValue] != 7 || kid.length != 1) return nil;
+    NSString *K = kid.uppercaseString;
+    unichar ch = [K characterAtIndex:0];
+    if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))) return nil;
+    id st = KKP([@"LetImg" stringByAppendingString:K]);
+    if (![st respondsToSelector:@selector(longLongValue)] || [st longLongValue] <= 0) return nil;
+    NSString *ck = [NSString stringWithFormat:@"%@|%lld", K, [st longLongValue]];
+    static NSMutableDictionary *cache; static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; });
+    NSArray *e;
+    @synchronized (cache) { e = cache[ck]; }
+    if (!e) {
+        UIImage *img = [UIImage imageWithContentsOfFile:jbroot([NSString stringWithFormat:@"/Library/KeyKit/keyimg-%@.jpg", K])];
+        if (!img.CGImage) return nil;
+        // 平均色（缩到 1×1）：定字色黑/白
+        unsigned char px[4] = {0};
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGContextRef bc = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(cs);
+        if (bc) { CGContextSetInterpolationQuality(bc, kCGInterpolationMedium); CGContextDrawImage(bc, CGRectMake(0, 0, 1, 1), img.CGImage); CGContextRelease(bc); }
+        UIColor *avg = [UIColor colorWithRed:px[0] / 255.0 green:px[1] / 255.0 blue:px[2] / 255.0 alpha:1];
+        e = @[img, avg];
+        @synchronized (cache) { if (cache.count > 80) [cache removeAllObjects]; cache[ck] = e; }
+    }
+    if (avgOut) *avgOut = e[1];
+    if (tagOut) *tagOut = [@"I" stringByAppendingString:ck];
+    return e[0];
+}
+static UIKBGradient *KKImageGradient(UIImage *img, UIColor *avg, NSString *tag) {
+    static NSMutableDictionary *cache; static dispatch_once_t o; dispatch_once(&o, ^{ cache = [NSMutableDictionary dictionary]; });
+    @synchronized (cache) {
+        UIKBGradient *g = cache[tag];
+        if (g) return g;
+        Class cgClass = objc_getClass("UIKBColorGradient");
+        if (!cgClass || ![cgClass respondsToSelector:@selector(gradientWithUIColor:)]) return nil;
+        @try { g = [cgClass gradientWithUIColor:KKOpaque(avg)]; } @catch (NSException *ex) { g = nil; }
+        if (![g isKindOfClass:cgClass]) return nil;
+        objc_setAssociatedObject(g, kKKImgKey, img, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (cache.count > 80) [cache removeAllObjects];
+        cache[tag] = g;
+        return g;
+    }
 }
 static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree *key, UIKBTree *kp) {
     if (!t || !key || !KKLookActive() || gSafeMode) return;
@@ -4178,7 +4233,15 @@ static void KKApplyKeyTraits(UIKBRenderFactory *f, UIKBRenderTraits *t, UIKBTree
             g = st[@"g"]; fg = st[@"fg"];
             if (!blue) {   // 2.10.58 字母键配色；2.10.71 功能键；2.10.73 九宫格等按位置
                 UIColor *lf = nil, *lc = nil;
-                if (!func && !space) lc = KKLetterColor(kid, light, &lf);
+                UIColor *iavg = nil; NSString *itag = nil;
+                UIImage *kimg = (!func && !space) ? KKSingleKeyImage(kid, &iavg, &itag) : nil;
+                UIKBGradient *ig = kimg ? KKImageGradient(kimg, iavg, itag) : nil;
+                if (ig) {   // 2.10.74：单键配图
+                    CGFloat r0 = 0, g0 = 0, b0 = 0, a0 = 1; [iavg getRed:&r0 green:&g0 blue:&b0 alpha:&a0];
+                    g = ig; fg = (0.299 * r0 + 0.587 * g0 + 0.114 * b0 > 0.6) ? @"rgba(28,28,30,1.000000)" : @"rgba(255,255,255,1.000000)";
+                    tag = itag;
+                }
+                if (!ig && !func && !space) lc = KKLetterColor(kid, light, &lf);
                 if (!lc) lc = KKPosSchemeColor(space ? @"space" : kid, key, kp, light, &lf);
                 if (lc) {
                     UIKBGradient *lg = KKKeyGradient(lc);
@@ -4670,7 +4733,19 @@ static void KKFDSchedule(void) {
                 NSArray *g2 = objc_getAssociatedObject(g, kKKGrad2Key);
                 NSValue *gv = gPicTheme ? objc_getAssociatedObject(g, kKKGlassKey) : nil;
                 CGContextSaveGState(cx);
-                if (gv) {
+                UIImage *kimg = objc_getAssociatedObject(g, kKKImgKey);
+                if (kimg) {   // 2.10.74：单键配图，铺满键（等比裁切）
+                    CGRect kr = r, cb = CGRectIntersection(r, CGContextGetClipBoundingBox(cx));
+                    if (!CGRectIsNull(cb) && cb.size.width > 4 && cb.size.height > 4) kr = cb;
+                    CGContextSetFillColorWithColor(cx, c.CGColor); CGContextFillRect(cx, r);
+                    CGSize is = kimg.size; CGFloat s0 = MAX(kr.size.width / MAX(is.width, 1), kr.size.height / MAX(is.height, 1));
+                    CGRect dr = CGRectMake(CGRectGetMidX(kr) - is.width * s0 / 2, CGRectGetMidY(kr) - is.height * s0 / 2, is.width * s0, is.height * s0);
+                    CGContextClipToRect(cx, kr);
+                    UIGraphicsPushContext(cx);
+                    CGContextSetInterpolationQuality(cx, kCGInterpolationHigh);
+                    [kimg drawInRect:dr];
+                    UIGraphicsPopContext();
+                } else if (gv) {
                     KKDrawGlass(cx, r, gv.CGRectValue, c);
                 } else if (g2.count == 2 && gPicTheme) {
                     CGGradientRef gg = KKTwoCGGradient(g2[0], g2[1]);

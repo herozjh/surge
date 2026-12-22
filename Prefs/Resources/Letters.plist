@@ -8,10 +8,10 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>点字母设置它的颜色。字母键配色选“逐个自定义”时生效，没设的字母用字符键底色。</string>
+			<string>点字母或数字键设置它的颜色或图片（图片优先）。字母键配色选“逐个自定义”时生效，设了就会自动切过去；没设的键用字符键底色。</string>
 		</dict>
 	</array>
 	<key>title</key>
-	<string>逐个字母颜色</string>
+	<string>逐个按键颜色</string>
 </dict>
 </plist>
