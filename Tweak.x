@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.87"
+#define KKVERSION @"2.10.88"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -1465,10 +1465,9 @@ static void KKKeyFace(UIView *v) {
 @property (copy) NSString *actionID;
 @property BOOL isDock;
 @end
-@implementation KKButton
-// 2.10.84：工具栏/底栏按钮玻璃边和字母键一样：上亮下弱的白边 + 下半淡暗边 + 顶部柔光（2.10.81 用的整圈白 border 比键明显，用户反馈）
-- (void)layoutSubviews {
-    [super layoutSubviews];
+// 2.10.88：玻璃边抽成函数，底栏地球/右下角的垫块（普通 UIView）也用
+static void KKGlassLayers(UIView *self) {
+    if (!self) return;
     CALayer *L = self.layer;
     CAGradientLayer *glow = nil, *rim = nil, *dark = nil;
     for (CALayer *x in [L.sublayers copy]) {
@@ -1501,6 +1500,10 @@ static void KKKeyFace(UIView *v) {
     stroke(dark, 0.25, 1.0);
     [CATransaction commit];
 }
+
+@implementation KKButton
+// 2.10.84：工具栏/底栏按钮玻璃边和字母键一样：上亮下弱的白边 + 下半淡暗边 + 顶部柔光（2.10.81 用的整圈白 border 比键明显，用户反馈）
+- (void)layoutSubviews { [super layoutSubviews]; KKGlassLayers(self); }
 @end
 
 @interface KKTarget : NSObject
@@ -3364,6 +3367,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         box.globeBG = KKDockBG(dock, box.globeBG);
         box.globeBG.hidden = NO;
         box.globeBG.frame = CGRectMake(round(cx(0) - bw / 2), round(cy - bh / 2), bw, bh);
+        KKGlassLayers(box.globeBG);   // 2.10.88：和其他底栏按钮同款玻璃边
         k = 1;
         globe.tintColor = (KKB(@"ToolColorIcons") && !KKExtKB()) ? KKRandIconColor(0) : KKPillColors()[1];   // 2.9.95：开「彩色图标」时地球随机彩色
     } else box.globeBG.hidden = YES;
@@ -3371,6 +3375,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         box.micBG = KKDockBG(dock, box.micBG);
         box.micBG.hidden = NO;
         box.micBG.frame = CGRectMake(round(cx(N - 1) - bw / 2), round(cy - bh / 2), bw, bh);
+        KKGlassLayers(box.micBG);
         mic.tintColor = (KKB(@"ToolColorIcons") && !KKExtKB()) ? KKRandIconColor(1) : KKPillColors()[1];   // 2.9.95：右下角系统按钮同上
     } else box.micBG.hidden = YES;
     if (!slotsItems) { box.hidden = YES; return; }
