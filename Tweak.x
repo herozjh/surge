@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.66"
+#define KKVERSION @"2.10.67"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -3289,6 +3289,31 @@ static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
     CGFloat dx = CGRectGetMidX(gr) - CGRectGetMidX(vf), dy = CGRectGetMidY(gr) - CGRectGetMidY(vf);
     v.transform = CGAffineTransformMake(sc, 0, 0, sc, dx * (1 - sc), dy * (1 - sc));
 }
+// 2.10.67：缩放系统地球三版都对不准（IMG_3542/3547/3548，地球 44 对复制 56）。改成藏掉系统地球图标，
+// 在原位置盖一个我们自己画的地球（同一套线条图标，字号 1.25 倍 ≈ 复制/粘贴的高度），点按仍由系统按钮处理
+static const void *kKKGlobeOv = &kKKGlobeOv;
+static void KKGlobeOverlay(UIView *dock, UIView *globe, CGRect gR) {
+    if (!dock) return;
+    UIImageView *ov = objc_getAssociatedObject(dock, kKKGlobeOv);
+    UIView *gv = nil;
+    if (globe) gv = [globe isKindOfClass:UIButton.class] ? (UIView *)((UIButton *)globe).imageView : KKGlyphView(globe);
+    BOOL show = globe && !globe.hidden && gv && !CGRectIsNull(gR) && gR.size.height > 2;
+    if (!show) { ov.hidden = YES; if (gv) gv.alpha = 1; return; }
+    if (!ov) {
+        ov = [UIImageView new]; ov.userInteractionEnabled = NO; ov.contentMode = UIViewContentModeCenter;
+        objc_setAssociatedObject(dock, kKKGlobeOv, ov, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (ov.superview != dock) [dock addSubview:ov];
+    [dock bringSubviewToFront:ov];
+    UIImage *im = KKOutlineSymbol(@"globe", KKToolGlyph() * 1.25, UIImageSymbolWeightRegular) ?: KKSymbol(@"globe", KKToolGlyph() * 1.25, UIImageSymbolWeightRegular);
+    if (ov.image.size.height != im.size.height) ov.image = [im imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    UIColor *tc = globe.tintColor ?: UIColor.labelColor;
+    if (![ov.tintColor isEqual:tc]) ov.tintColor = tc;
+    ov.bounds = CGRectMake(0, 0, im.size.width, im.size.height);
+    ov.center = CGPointMake(CGRectGetMidX(gR), CGRectGetMidY(gR));
+    ov.hidden = NO;
+    gv.alpha = 0;
+}
 static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRect gR, CGRect mR) {
     static CGFloat tH = -1; static NSInteger gen = -1;
     if (gen != gPrefsGen || tH <= 0) {
@@ -3299,7 +3324,8 @@ static void KKScaleSysDockGlyphs(UIView *dock, UIView *globe, UIView *mic, CGRec
         tH = ref ? ref.size.height * 1.3 : 0;
     }
     if (tH <= 0) return;
-    KKScaleOneSys(globe, dock, gR, tH);
+    if (globe) globe.transform = CGAffineTransformIdentity;
+    KKGlobeOverlay(dock, globe, gR);
     KKScaleOneSys(mic, dock, mR, tH);
 }
 static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIView *mic, NSInteger per) {
@@ -3469,7 +3495,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
     }
     if (!on) {
         // 关掉底栏：系统按钮恢复原样
-        if (box) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.tintColor = nil; mic.tintColor = nil; globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
+        if (box) { box.hidden = YES; box.globeBG.hidden = YES; box.micBG.hidden = YES; globe.hidden = NO; mic.hidden = NO; globe.tintColor = nil; mic.tintColor = nil; KKGlobeOverlay(self, globe, CGRectNull); globe.transform = CGAffineTransformIdentity; mic.transform = CGAffineTransformIdentity; }
         return;
     }
     // 底栏模式：0 都隐藏 1 仅地球 2 仅听写 3 都保留
@@ -3550,6 +3576,7 @@ static void KKLayoutDockPills(UIView *dock, KKDockBox *box, UIView *globe, UIVie
         });
         return;
     }
+    KKGlobeOverlay(self, globe, CGRectNull);
     box.globeBG.hidden = YES; box.micBG.hidden = YES;
     CGFloat left = 12, right = W - 12;
     CGFloat cy = 22;
@@ -4347,7 +4374,7 @@ static int KKCtxKind(CGContextRef c) {
     return 0;
 }
 static BOOL KKFmtForceWanted(void) {
-    return KKLookActive() && (gPicTheme || KKB(@"ColorsEnabled"));
+    return KKLookActive() && (gPicTheme || KKB(@"ColorsEnabled") || [KKS(@"LetterScheme") integerValue] > 0);   // 2.10.67：字母键配色也要 RGB 位图，否则彩色字母被画成灰（几乎白）
 }
 static long long KKRGBFormat(void) {
     if (gRGBFmt != -2) return gRGBFmt;
