@@ -1,4 +1,4 @@
-#define KKVERSION @"2.10.86"
+#define KKVERSION @"2.10.87"
 // KeyKit — 原生键盘增强：工具栏（SquidExtender 式）+ 按键滑动/长按（SwipeExtenderX 式）+ 底部 Dock（DockX 式）
 // iOS 15 · roothide
 #import <UIKit/UIKit.h>
@@ -2070,29 +2070,6 @@ static void KKExtCoverEnd(BOOL fade) {
     if (!fade) { [c removeFromSuperview]; return; }
     [UIView animateWithDuration:0.12 animations:^{ c.alpha = 0; } completion:^(BOOL f) { [c removeFromSuperview]; }];
 }
-__attribute__((unused)) static void KKExtCoverStart(void) {
-    KKExtCoverEnd(NO);
-    int gen = ++gExtCoverGen;
-    __block BOOL seen = NO;
-    for (int i = 0; i <= 40; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.03 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (gen != gExtCoverGen) return;
-        UIView *av = gAV;
-        if (!KKExtKBNow() || i == 40) { KKExtCoverEnd(YES); return; }
-        UIWindow *w = av.window;
-        CGRect r = (w && !av.hidden && av.alpha > 0.01) ? [av convertRect:av.bounds toView:w] : CGRectZero;
-        if (r.size.height < 5) { if (seen) KKExtCoverEnd(YES); return; }   // 候选栏收起 → 收工
-        seen = YES;
-        r.origin.x = 0; r.size.width = w.bounds.size.width;
-        if (!gExtCover) {
-            UIView *c = [[UIView alloc] initWithFrame:r]; c.userInteractionEnabled = NO; c.tag = 0x6B6C;
-            BOOL dark = w.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-            c.backgroundColor = dark ? [UIColor colorWithRed:43/255.0 green:43/255.0 blue:46/255.0 alpha:1] : [UIColor colorWithRed:230/255.0 green:231/255.0 blue:236/255.0 alpha:1];
-            gExtCover = c;
-        }
-        if (gExtCover.superview != w) [w addSubview:gExtCover]; else [w bringSubviewToFront:gExtCover];
-        gExtCover.frame = r;
-    });
-}
 // 2.10.34 诊断：切到第三方键盘后 0–0.6 秒，每 0.05 秒记一次：键盘 frame，以及所有窗口里压在屏幕左边 0–14pt、
 // 键盘顶附近（上 70 / 下 90pt）的可见视图（类名、动画中的实际位置、底色、圆角、遮罩、alpha）。0.65 秒后放剪贴板。
 static NSMutableString *gSwDiag; static CFAbsoluteTime gSwDiagAt;
@@ -2155,39 +2132,6 @@ static void KKSwDiagSample(int i, CFAbsoluteTime t0) {
 // 2.10.46：弹键盘动画期间，Reynard 的 Done 栏比键盘慢半拍，两者之间露出约 1pt 网页后面的黑。
 // 动画期间在键盘宿主顶上往上多垫 2pt（Done 栏的颜色 = 记住的圆角旁颜色），动画完就撤
 static UIView *gPopSeam;
-__attribute__((unused)) static void KKPopSeam(void) {   // 2.10.49：停用（那条暗线是讯飞/Reynard 自身的）
-    @try {
-        UIColor *c = KKGoodHC(UIScreen.mainScreen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
-        if (!c) return;
-        UIView *host = nil;
-        for (UIView *bb in gBackdrops.allObjects) {
-            if (!bb.window) continue;
-            UIView *h = bb.superview; while (h && ![NSStringFromClass(h.class) isEqualToString:@"UIInputSetHostView"]) h = h.superview;
-            if (h && h.bounds.size.height > 100) { host = h; break; }
-        }
-        if (!host || host.clipsToBounds) return;
-        BOOL anim = NO;
-        for (UIView *a = host; a && !anim; a = a.superview) {
-            if (a.layer.animationKeys.count > 0) anim = YES;
-            if ([a isKindOfClass:UIWindow.class]) break;
-        }
-        if (!anim) return;
-        if (!gPopSeam) { gPopSeam = [UIView new]; gPopSeam.userInteractionEnabled = NO; gPopSeam.tag = 0x6B6C; }
-        gPopSeam.backgroundColor = c;
-        gPopSeam.frame = CGRectMake(0, -2, host.bounds.size.width, 2.5);
-        if (gPopSeam.superview != host) [host addSubview:gPopSeam];
-    } @catch (NSException *e) {}
-}
-__attribute__((unused)) static void KKSwDiagStart(void) {
-    static CFAbsoluteTime lastSw = -1; if (gSB || gModeSwitchAt == lastSw) return; lastSw = gModeSwitchAt;   // 2.10.47：启动后第一次弹出也记（含讯飞）   // 2.10.43：每次换过输入法后的第一次弹键盘才记（粘贴时再弹不会覆盖）
-    gSwDiag = [NSMutableString stringWithFormat:@"KeyKit %@ 弹键盘诊断 %@ %@\n", KKVERSION, NSBundle.mainBundle.bundleIdentifier, [NSDate date]];
-    CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
-    for (int i = 0; i <= 24; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ KKSwDiagSample(i, t0); });   // 2.10.48：拉到 1.2 秒
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UIPasteboard.generalPasteboard.string = gSwDiag; gSwDiag = nil; gSwDiagAt = CFAbsoluteTimeGetCurrent();
-        KKToast(@"弹键盘诊断已复制");
-    });
-}
 // 2.10.36：切到第三方键盘时，App 自己贴在键盘顶上的栏（如 Reynard 的 Done 栏）会跟着键盘高度回弹一下，
 // 栏和键盘之间露出后面的网页（深色背景 + 输入框圆角 = 录屏里两侧的黑角）。在这种栏的正下方垫一条键盘色（栏底往下 40pt，
 // 垫在栏后面），0.8 秒后淡出。
@@ -2225,21 +2169,6 @@ static void KKGapFillScan(void) {
             }
         }
     }
-}
-__attribute__((unused)) static void KKGapFillStart(void) {
-    for (UIView *f in gGapFills) [f removeFromSuperview]; gGapFills = nil;
-    static int gen; int g = ++gen;
-    for (int i = 0; i <= 48; i++) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.0167 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (g != gen) return;
-        if (i == 48 || !KKExtKBNow()) { KKGapFillEnd(); return; }
-        if (i < 14 || i % 6 == 0) KKGapFillScan();
-        for (UIView *f in gGapFills) {
-            UIView *bar = objc_getAssociatedObject(f, &gGapFills);
-            if (!bar.superview || bar.superview != f.superview) { f.hidden = YES; continue; }
-            CGRect b = bar.frame;   // 模型位置（动画终点）
-            f.frame = CGRectMake(b.origin.x, b.origin.y, b.size.width, b.size.height + 40);
-        }
-    });
 }
 // 2.10.40：切到第三方键盘时，我们自己的圆角 / 色条 / 背景当场就撤了，但系统还要 3–4 帧才把旧键盘换成讯飞，
 // 这几帧旧键盘两边露出黑块。切换瞬间给整块键盘拍张快照盖在上面（冻住旧画面），键盘一换（frame 变）或 0.2 秒后直接撤掉。
@@ -3307,61 +3236,6 @@ static UIColor *KKRandIconColor(int which) {
 // 2.10.56：系统地球 / 右下角按钮的图标比工具栏、底栏自己的图标大（IMG_3526）：按同字号的 globe 线条图标高度等比缩小，
 // 图标中心保持不动（块和复查都按图标中心对齐）
 // 2.10.62：按图片里真正有笔画的部分量高度（系统地球图片带透明留白，按图片框量会缩过头，IMG_3531）
-__attribute__((unused)) static CGFloat KKInkHeight(UIImage *im) {
-    // 2.10.65：2.10.64 没生效（IMG_3542）——符号图（矢量）画进纯 alpha 位图画不出笔画，量出来是整张图高。改成先渲染成位图再扫透明度
-    if (!im || im.size.height < 2 || im.size.width < 2) return 0;
-    static NSMapTable *cache; if (!cache) cache = [NSMapTable weakToStrongObjectsMapTable];
-    NSNumber *c = [cache objectForKey:im]; if (c) return c.doubleValue;
-    CGFloat ink = 0;
-    @try {
-        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
-        fmt.scale = 2; fmt.opaque = NO;
-        UIImage *tpl = [im imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-        UIImage *bm = [[[UIGraphicsImageRenderer alloc] initWithSize:im.size format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *rc) {
-            [[tpl imageWithTintColor:UIColor.blackColor renderingMode:UIImageRenderingModeAlwaysOriginal] drawInRect:CGRectMake(0, 0, im.size.width, im.size.height)];
-        }];
-        CGImageRef cg = bm.CGImage;
-        if (cg) {
-            size_t W = CGImageGetWidth(cg), H = CGImageGetHeight(cg);
-            uint8_t *buf = calloc(W * H * 4, 1);
-            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-            CGContextRef ctx = CGBitmapContextCreate(buf, W, H, 8, W * 4, cs, kCGImageAlphaPremultipliedLast);
-            CGColorSpaceRelease(cs);
-            if (ctx) {
-                CGContextDrawImage(ctx, CGRectMake(0, 0, W, H), cg);
-                long top = -1, bot = -1;
-                for (size_t y = 0; y < H; y++) { for (size_t x = 0; x < W; x++) if (buf[(y * W + x) * 4 + 3] > 40) { if (top < 0) top = y; bot = y; break; } }
-                if (top >= 0) ink = (bot - top + 1) * im.size.height / (CGFloat)H;
-                CGContextRelease(ctx);
-            }
-            free(buf);
-        }
-    } @catch (NSException *e) {}
-    if (ink <= 0) ink = im.size.height;
-    [cache setObject:@(ink) forKey:im];
-    return ink;
-}
-__attribute__((unused)) static void KKScaleOneSys(UIView *v, UIView *dock, CGRect gr, CGFloat target) {
-    if (!v || CGRectIsNull(gr) || gr.size.height < 4 || target <= 0) return;
-    // 2.10.61：地球/听写缩得太小（IMG_3529）：① 量到的是已经缩过的框，再按它算会越缩越小；
-    // ② 图标视图框比图片本身大。改成：按图片本身的高度（没有就用去掉当前缩放的框高）算，缩放不叠加
-    CGFloat cur = sqrt(v.transform.a * v.transform.a + v.transform.c * v.transform.c);
-    if (cur < 0.05) cur = 1;
-    CGFloat h = gr.size.height / cur;
-    if ([v isKindOfClass:UIButton.class]) {
-        UIImage *im = ((UIButton *)v).imageView.image ?: [(UIButton *)v imageForState:UIControlStateNormal];
-        if (im && im.size.height > 4) h = MIN(h, im.size.height);
-    }
-    // 2.10.63：图标调到“大”时系统地球比工具栏图标小（IMG_3540）→ 也允许放大
-    CGFloat sc = MIN(1.8, MAX(0.6, target / h));
-    if (fabs(sc - 1) < 0.02) { v.transform = CGAffineTransformIdentity; return; }
-    if (fabs(sc - cur) < 0.01) return;
-    gr = CGRectMake(CGRectGetMidX(gr) - gr.size.width / cur / 2, CGRectGetMidY(gr) - h / 2, gr.size.width / cur, h);
-    v.transform = CGAffineTransformIdentity;
-    CGRect vf = [v convertRect:v.bounds toView:dock];
-    CGFloat dx = CGRectGetMidX(gr) - CGRectGetMidX(vf), dy = CGRectGetMidY(gr) - CGRectGetMidY(vf);
-    v.transform = CGAffineTransformMake(sc, 0, 0, sc, dx * (1 - sc), dy * (1 - sc));
-}
 // 2.10.67：缩放系统地球三版都对不准（IMG_3542/3547/3548，地球 44 对复制 56）。改成藏掉系统地球图标，
 // 在原位置盖一个我们自己画的地球（同一套线条图标，字号 1.25 倍 ≈ 复制/粘贴的高度），点按仍由系统按钮处理
 static const void *kKKGlobeOv = &kKKGlobeOv;
@@ -5143,18 +5017,6 @@ static CGRect KKRectOf(id o, SEL sel) {
     NSMethodSignature *sig = [o methodSignatureForSelector:sel];
     if (!sig || strcmp(sig.methodReturnType, @encode(CGRect)) != 0) return CGRectNull;
     return ((CGRect (*)(id, SEL))objc_msgSend)(o, sel);
-}
-__attribute__((unused)) static CGRect KKKeyVisRect(UIKBTree *k) {
-    CGRect cell = k.frame, vis = cell;
-    id shape = [k respondsToSelector:@selector(shape)] ? [k performSelector:@selector(shape)] : nil;
-    CGRect cands[3] = { KKRectOf(k, @selector(paddedFrame)), KKRectOf(shape, @selector(frame)), KKRectOf(shape, @selector(paddedFrame)) };
-    for (int i = 0; i < 3; i++) {
-        CGRect c = cands[i];
-        if (CGRectIsNull(c) || CGRectIsEmpty(c) || c.size.height < 20) continue;
-        if (c.size.height < vis.size.height - 1 && c.size.height > cell.size.height * 0.6) vis = c;
-    }
-    if (vis.size.height >= cell.size.height - 1) vis = CGRectInset(cell, 3, 4);   // 量不到：九宫格实测上下各约 4pt
-    return vis;
 }
 static CGFloat gKeyVisInsetX = 3;
 static CGFloat KKTreeKeyCellH(void) {
