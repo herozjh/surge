@@ -1,0 +1,9 @@
+Package: com.hark.wwtabbar
+Name: 企业微信底栏精简
+Version: 0.1.129
+Architecture: iphoneos-arm64e
+Description: 企业微信底栏自定义：隐藏标签，添加审批/收藏/微盘快捷入口。长按底栏管理。
+Maintainer: Hark
+Author: Hark
+Section: Tweaks
+Depends: mobilesubstrate
