@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>在一个 App 里拖起图片、文字、文件或聊天消息，拖到底部图标上停一下就切过去，松手放进去。文字只进输入框，图片和文件会先确认再发。</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.hark.dragtowechat/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hark.dragtowechat</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>启用 CrossDrop</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>CDSubListController</string>
+			<key>icon</key>
+			<string>i_src.png</string>
+			<key>label</key>
+			<string>在哪些 App 里弹出</string>
+			<key>plist</key>
+			<string>Sources</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>CDSubListController</string>
+			<key>icon</key>
+			<string>i_icons.png</string>
+			<key>label</key>
+			<string>图标栏显示哪些</string>
+			<key>plist</key>
+			<string>Icons</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>CDOrderController</string>
+			<key>icon</key>
+			<string>i_order.png</string>
+			<key>label</key>
+			<string>图标顺序</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>CDSubListController</string>
+			<key>icon</key>
+			<string>i_time.png</string>
+			<key>label</key>
+			<string>时间、滚动与震动</string>
+			<key>plist</key>
+			<string>Timing</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>改动立刻生效；装新版本后点一下注销。</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>respring</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>注销</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>CrossDrop</string>
+</dict>
+</plist>

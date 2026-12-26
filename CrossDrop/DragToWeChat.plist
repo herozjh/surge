@@ -1,0 +1,1 @@
+{ Filter = { Bundles = ( "com.apple.springboard", "com.apple.mobileslideshow", "com.apple.mobilenotes", "com.apple.mobilesafari", "com.apple.DocumentsApp", "com.tencent.xin", "com.tencent.ww", "com.tencent.mqq", "com.apple.MobileSMS", "com.tigisoftware.Filza" ); }; }

@@ -1,0 +1,9 @@
+Package: com.hark.dragtowechat
+Name: CrossDrop
+Version: 0.1.91
+Architecture: iphoneos-arm64e
+Description: 相册、备忘录、Safari 里拖动任何内容都自动切到微信；拖到会话上松手即进入聊天并直接发送。
+Maintainer: Hark
+Author: Hark
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader
