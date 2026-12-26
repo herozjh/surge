@@ -1,4 +1,4 @@
-export PACKAGE_VERSION := 0.1.91
+export PACKAGE_VERSION := 0.1.92
 THEOS_PACKAGE_SCHEME = roothide
 ARCHS := arm64 arm64e
 TARGET := iphone:clang:16.5:15.0

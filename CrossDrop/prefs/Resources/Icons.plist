@@ -150,6 +150,20 @@
 			<key>label</key>
 			<string>信息</string>
 		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.hark.dragtowechat/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hark.dragtowechat</string>
+			<key>key</key>
+			<string>dock_org.coolstar.SileoStore</string>
+			<key>label</key>
+			<string>Sileo</string>
+		</dict>
 	</array>
 	<key>title</key>
 	<string>图标栏显示哪些</string>

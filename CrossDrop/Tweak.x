@@ -75,10 +75,12 @@ static NSArray *DTWAllDock(void) {
         @[@"备忘录", @"com.apple.mobilenotes", @"mobilenotes://"],
         @[@"相册", @"com.apple.mobileslideshow", @"photos-redirect://"],
         @[@"信息", @"com.apple.MobileSMS", @"sms://"],
+        @[@"Sileo", @"org.coolstar.SileoStore", @"__sileo"], // 松手在上面：把 .deb 交给 Sileo 打开安装页（用户 2026-12-27）
     ];
     return all;
 }
-static NSString *DTWDockKey(NSArray *x) { return [x[2] hasPrefix:@"__"] ? [@"dock" stringByAppendingString:x[2]] : [@"dock_" stringByAppendingString:x[1]]; }
+static NSString *DTWDockKey(NSArray *x) { return [x[2] hasPrefix:@"__ww"] ? [@"dock" stringByAppendingString:x[2]] : [@"dock_" stringByAppendingString:x[1]]; }
+static BOOL DTWReleaseKind(NSString *k) { return [k hasPrefix:@"__ww"] || [k isEqualToString:@"__sileo"]; } // 松在图标上才生效的目标
 // 读设置开关：1=开 0=关 -1=读不到（沙盒 App 里读不到设置的偏好）
 static int DTWPrefOn(NSString *key) {
     CFPropertyListRef v = CFPreferencesCopyAppValue((__bridge CFStringRef)key, CFSTR("com.hark.dragtowechat"));
@@ -373,7 +375,8 @@ static void DTWSendToWW(NSString *kind, NSArray *items) {
     }
     if (!pbItems.count) { DTWToast(nil, @"没取到可保存的内容"); return; }
     UIPasteboard.generalPasteboard.items = pbItems;
-    DTWOpenApp(@[@"企业微信", @"com.tencent.ww", @"wxwork://"]);
+    if ([kind isEqualToString:@"__sileo"]) DTWOpenApp(@[@"Sileo", @"org.coolstar.SileoStore", @"sileo://"]);
+    else DTWOpenApp(@[@"企业微信", @"com.tencent.ww", @"wxwork://"]);
 }
 #pragma mark - 相册端：边缘悬停打开微信
 
@@ -516,12 +519,12 @@ static void DTWHookDropDelegateClass(Class c) {
     if (!s.localDragSession) return [[UIDropProposal alloc] initWithDropOperation:UIDropOperationCancel];
     DTWSawDrag(s);
     NSString *k = DTWDockKind();
-    return [[UIDropProposal alloc] initWithDropOperation:[k hasPrefix:@"__ww"] ? UIDropOperationCopy : UIDropOperationCancel];
+    return [[UIDropProposal alloc] initWithDropOperation:DTWReleaseKind(k) ? UIDropOperationCopy : UIDropOperationCancel];
 }
 - (void)dropInteraction:(UIDropInteraction *)i performDrop:(id<UIDropSession>)s {
     NSString *k = DTWDockKind();
     gFired = YES; DTWStop(); DTWDockHide();
-    if (![k hasPrefix:@"__ww"]) return;
+    if (!DTWReleaseKind(k)) return;
     DTWHaptic();
     DTWLoadItemsAny(s, ^(NSArray *items) { DTWSendToWW(k, items); });
 }
@@ -1268,6 +1271,7 @@ static void DTWWWTakeIntent(void) {
     for (NSDictionary *it in pb.items) {
         NSData *k = it[@"com.hark.dtw.intent"], *n = it[@"com.hark.dtw.name"], *d = it[@"com.hark.dtw.file"];
         if (![k isKindOfClass:NSData.class] || ![d isKindOfClass:NSData.class]) continue;
+        if (![[[NSString alloc] initWithData:k encoding:NSUTF8StringEncoding] hasPrefix:@"__ww"]) return; // 给 Sileo 的，不碰
         kind = [[NSString alloc] initWithData:k encoding:NSUTF8StringEncoding];
         NSString *nm = [n isKindOfClass:NSData.class] ? [[NSString alloc] initWithData:n encoding:NSUTF8StringEncoding] : @"文件";
         NSString *f = [dir stringByAppendingPathComponent:nm.length ? nm : @"文件"];
@@ -1384,6 +1388,7 @@ static NSString *DTWWinList(UIWindow *w) {
     gDDrop++; gDResult = @"取图中"; DTWDiagShow(w);
     gLocalDrop = s.localDragSession != nil;
     CGPoint dp = [s locationInView:w];
+    if ([DTWDockKind() isEqualToString:@"__sileo"]) { DTWDockHide(); gDockMode = 0; DTWLoadItems(s, ^(NSArray *items) { DTWSendToWW(@"__sileo", items); }); return; }
     NSString *saveKind = gIsWeCom ? DTWDockKind() : nil;
     if (gIsWeCom) { DTWDockHide(); gDockMode = 0; }
     if ([saveKind hasPrefix:@"__"]) {
@@ -2220,7 +2225,7 @@ static void DTWTrack(UIWindow *w, UIEvent *e) {
         gTrTouch = nil;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ DTWRestoreMenus(); });
         BOOL has = (txt.length || img || fmsg) && !onDock;
-        if ([dockKind hasPrefix:@"__ww"] && t.phase == UITouchPhaseEnded) {
+        if (DTWReleaseKind(dockKind) && t.phase == UITouchPhaseEnded) {
             [f removeFromSuperview];
             NSMutableArray *its = [NSMutableArray array];
             // 先认消息本身（文件/表情）；拿不到再用截图或文字。之前截图优先，文件消息有时被存成图片
@@ -2321,12 +2326,51 @@ static NSString *DTWWWInfo(UIWindow *w, CGPoint p) {
     return m;
 }
 
+#pragma mark - Sileo 端：取出来源 App 放进剪贴板的 .deb，交给 Sileo 自己的「打开本地 deb」
+static void DTWSileoTake(void) {
+    UIPasteboard *pb = UIPasteboard.generalPasteboard;
+    if (![pb containsPasteboardTypes:@[@"com.hark.dtw.intent"]]) return;
+    NSMutableArray *debs = [NSMutableArray array]; int other = 0;
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"CrossDrop-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    for (NSDictionary *it in pb.items) {
+        NSData *k = it[@"com.hark.dtw.intent"], *n = it[@"com.hark.dtw.name"], *d = it[@"com.hark.dtw.file"];
+        if (![k isKindOfClass:NSData.class] || ![d isKindOfClass:NSData.class]) continue;
+        if (![[[NSString alloc] initWithData:k encoding:NSUTF8StringEncoding] isEqualToString:@"__sileo"]) return; // 给企业微信的，不碰
+        NSString *nm = [n isKindOfClass:NSData.class] ? [[NSString alloc] initWithData:n encoding:NSUTF8StringEncoding] : @"";
+        if (![nm.pathExtension.lowercaseString isEqualToString:@"deb"]) { other++; continue; }
+        NSString *f = [dir stringByAppendingPathComponent:nm.lastPathComponent];
+        if ([d writeToFile:f atomically:NO]) [debs addObject:[NSURL fileURLWithPath:f]];
+    }
+    pb.items = @[];
+    if (!debs.count) { DTWToast(nil, other ? @"Sileo 只能装 .deb 文件" : @"没取到 .deb"); return; }
+    id<UIApplicationDelegate> ad = UIApplication.sharedApplication.delegate;
+    SEL op = @selector(application:openURL:options:);
+    if (![ad respondsToSelector:op]) {
+        pb.string = [NSString stringWithFormat:@"DTW Sileo诊断：代理 %@ 不接 openURL", NSStringFromClass([(NSObject *)ad class])];
+        DTWToast(nil, @"Sileo 没接住，诊断已复制到剪贴板"); return;
+    }
+    for (NSUInteger i = 0; i < debs.count; i++)
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            @try { [ad application:UIApplication.sharedApplication openURL:debs[i] options:@{}]; }
+            @catch (NSException *e) { pb.string = [@"DTW Sileo诊断：" stringByAppendingString:e.reason ?: e.name]; DTWToast(nil, @"Sileo 打开失败，诊断已复制"); }
+        });
+    if (other) DTWToast(nil, [NSString stringWithFormat:@"跳过 %d 个不是 .deb 的文件", other]);
+}
+
 %ctor {
     NSString *bid = NSBundle.mainBundle.bundleIdentifier;
     if ([bid isEqualToString:@"com.apple.springboard"]) { // 只做一件事：把设置里的图标开关同步给各 App
         DTWMirrorPrefs();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, (CFNotificationCallback)(void *)DTWPrefsChanged, CFSTR("com.hark.dragtowechat/changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, (CFNotificationCallback)(void *)DTWRespring, CFSTR("com.hark.dragtowechat/respring"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+        return;
+    }
+    if ([bid isEqualToString:@"org.coolstar.SileoStore"]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
+                                                         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *nt) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ @try { DTWSileoTake(); } @catch (NSException *e) {} });
+        }];
         return;
     }
     if ([bid isEqualToString:@"com.apple.mobileslideshow"] || [bid isEqualToString:@"com.apple.mobilenotes"] || [bid isEqualToString:@"com.apple.mobilesafari"] || [bid isEqualToString:@"com.apple.DocumentsApp"] || [bid isEqualToString:@"com.apple.MobileSMS"] || [bid isEqualToString:@"com.tigisoftware.Filza"]) {

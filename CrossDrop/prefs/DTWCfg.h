@@ -5,7 +5,7 @@
 #define DTW_OFF_NOTIFY "com.hark.dragtowechat.off"
 static inline NSArray *DTWCfgDockKeys(void) { // 顺序须与 DTWAllDock 一致
     return @[@"dock_com.tencent.xin", @"dock_com.tencent.ww", @"dock__wwfav", @"dock__wwdisk", @"dock_com.tencent.mqq",
-             @"dock_com.apple.DocumentsApp", @"dock_com.tigisoftware.Filza", @"dock_com.apple.mobilenotes", @"dock_com.apple.mobileslideshow", @"dock_com.apple.MobileSMS"];
+             @"dock_com.apple.DocumentsApp", @"dock_com.tigisoftware.Filza", @"dock_com.apple.mobilenotes", @"dock_com.apple.mobileslideshow", @"dock_com.apple.MobileSMS", @"dock_org.coolstar.SileoStore"];
 }
 static inline NSArray *DTWCfgSrcBundles(void) {
     return @[@"com.apple.mobileslideshow", @"com.apple.mobilenotes", @"com.apple.mobilesafari", @"com.apple.DocumentsApp",
