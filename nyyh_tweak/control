@@ -1,0 +1,9 @@
+Package: com.huayuarc.nyyh
+Name: nyyh (农行越狱屏蔽)
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Maintainer: herozjh
+Author: herozjh
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 14.0)
+Description: 农行 RootHide 越狱检测屏蔽 + 越狱提示弹窗拦截
