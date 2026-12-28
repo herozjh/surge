@@ -14,26 +14,19 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装工具
+      - name: 安装 theos (Linux iOS 交叉编译)
         run: |
-          brew install --quiet ldid dpkg make xz || true
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
-
-      - name: 安装 roothide Theos
-        run: |
-          git clone --recursive --depth 1 --shallow-submodules https://github.com/roothide/theos.git "$HOME/theos"
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
-      - name: 安装 iPhoneOS16.5 SDK
+      - name: 安装 roothide 补丁 (roothide theos 用到的依赖)
         run: |
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
-          cd /tmp/sdks && git sparse-checkout set iPhoneOS16.5.sdk
-          mkdir -p "$THEOS/sdks" && mv iPhoneOS16.5.sdk "$THEOS/sdks/"
+          sudo apt-get install -y ldid dpkg make fakeroot xz-utils 2>/dev/null || true
 
       - name: 编译打包
         run: |
