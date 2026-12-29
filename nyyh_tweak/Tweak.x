@@ -9,6 +9,9 @@
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <substrate.h>
+#import <objc/runtime.h>
+#import <mach-o/dyld.h>
+#import <string.h>
 
 // 精确关键词：弹窗原文"…不支持在越狱设备上使用…"，命中"越狱设备"（连续子串）
 static BOOL containsJB(id str) {
@@ -103,7 +106,7 @@ static BOOL retNO() { return NO; }
             const char *base = nm;
             for (const char *p = nm; *p; p++) if (*p == '/') base = p + 1;
             if (strcmp(base, "MbapMPaaS") == 0) {
-                slide = (uintptr_t)_dyld_get_image_header(i) - 0x100000000ULL;
+                slide = (uintptr_t)_dyld_get_image_vmaddr_slide(i);
                 break;
             }
         }
